@@ -76,8 +76,33 @@
 //                 may do either, so one core can notice that another has
 //                 stopped and start it again; the core's memory is NOT
 //                 reloaded, so the program must cope with being run twice.
-//   0x01C..0x0FF  reserved CSRs (read 0)
+//   0x01C         this tile's router (read-only, sticky): [19:0] input error
+//                 flags, 4 per port (rt_in_err), [24:20] dead outputs,
+//                 [29:25] watchdog outputs, [30] a flit was dropped
+//   0x020         copy check, start (own core or the gateway). Write [15:0] =
+//                 byte offset of the first word, [31:16] = number of words.
+//                 The NI then adds up that part of its own RAM.
+//   0x024         copy check, busy (read-only): words still to add, 0 = finished
+//   0x028         copy check, sum (read-only). Starts at the seed, then for
+//                 every word: sum = (sum rotated left by 1) + word
+//   0x02C         copy check, seed (own core or the gateway; 1 after reset)
+//   0x030..0x0FF  reserved CSRs (read 0)
 //   0x100..       local memory
+//
+// COPY CHECK (end-to-end check of a DMA copy)
+//   A finished DMA copy is not a correct one: words can be lost on the way
+//   (writes are posted) or damaged inside an NI, past the flit check bits.
+//   The gateway adds up the words of a copy at the DMA stream with the same
+//   rule, then has this NI add up the same words in its RAM (CSRs 0x02C,
+//   0x020, 0x024, 0x028 over the network) and sets the copy's done bit only
+//   if the two sums are equal (gw_ni.v "COPY CHECK"). Programs need no
+//   change. The sum is taken from the RAM through port A, so it sees what was
+//   really stored, and a DMA copy never uses port A. It runs on cycles when
+//   the core is not using the RAM: while the core waits on the network, and
+//   between its accesses. A core may also run it on its own RAM (write the
+//   seed, then the start, poll busy, read the sum). Not covered: what the
+//   core itself wrote wrongly, and a fault of port A that damages both sums
+//   alike.
 //
 // REMOTE WRITE WINDOW (option b memory isolation)
 //   Another tile may write this tile's RAM only inside [WIN_LO, WIN_HI)
@@ -137,6 +162,7 @@ module ni #(
     output wire [4:0]             err_flags,   // same bits as CSR 0x004
     output wire [31:0]            sw_status,   // CSR 0x008
     input  wire [9:0]             bist_status, // this tile's router, CSR 0x014
+    input  wire [30:0]            rt_flags,    // this tile's router, CSR 0x01C
     input  wire                   core_trap,   // this tile's core has trapped, CSR 0x018
     output wire                   core_restart // hold the core in reset (a few cycles)
 );
@@ -159,6 +185,11 @@ module ni #(
     localparam [OB-1:0] CSR_NT    = 'h00C;
     localparam [OB-1:0] CSR_BIST  = 'h014;
     localparam [OB-1:0] CSR_CORE  = 'h018;
+    localparam [OB-1:0] CSR_RT    = 'h01C;
+    localparam [OB-1:0] CSR_CK_GO = 'h020;
+    localparam [OB-1:0] CSR_CK_N  = 'h024;
+    localparam [OB-1:0] CSR_CK_S  = 'h028;
+    localparam [OB-1:0] CSR_CK_SD = 'h02C;
     localparam [1:0] T_BODY = `NOC_T_BODY, T_HEAD = `NOC_T_HEAD,
                      T_HEADTAIL = `NOC_T_HEADTAIL, T_TAIL = `NOC_T_TAIL;
     localparam [`NOC_LEN_W-1:0] LEN_2FLIT = 1;    // length-1 for HEAD+TAIL
@@ -218,6 +249,12 @@ module ni #(
     assign err_flags = err_vec;
     assign sw_status = sw_reg;
 
+    // copy check (header): words left to read, next word, sum so far
+    reg [AW:0]   ck_left;
+    reg [AW-1:0] ck_addr;
+    reg          ck_got;         // a_rdata holds a word of the check
+    reg [31:0]   ck_sum, ck_seed;
+
     // CSR read value for an offset below CSR_LIMIT
     function [31:0] csr_read;
         input [OB-1:0] off;
@@ -227,7 +264,11 @@ module ni #(
                        (off == CSR_SW)  ? sw_reg :
                        (off == CSR_NT)  ? `NOC_NUM_TILES :
                        (off == CSR_BIST) ? {6'b0, ~bist_status, 6'b0, bist_status} :
-                       (off == CSR_CORE) ? {31'b0, core_trap} : 32'b0;
+                       (off == CSR_CORE) ? {31'b0, core_trap} :
+                       (off == CSR_RT)   ? {1'b0, rt_flags} :
+                       (off == CSR_CK_N) ? {{(31-AW){1'b0}}, ck_left} + ck_got :
+                       (off == CSR_CK_S) ? ck_sum :
+                       (off == CSR_CK_SD) ? ck_seed : 32'b0;
         end
     endfunction
 
@@ -312,10 +353,15 @@ module ni #(
     wire core_new  = (c_state == C_IDLE) && mem_valid && !mem_ready;
     wire core_lmem = core_new && !ad_illegal && ad_local && (ad_off >= CSR_LIMIT);
 
-    // port A: core
-    wire          a_en    = core_lmem;
+    // port A: core, and the copy check on every cycle the core cannot use it.
+    // The core starts a RAM access only in C_IDLE with mem_valid set; in
+    // C_LOCAL its read data was latched a cycle earlier, so the check may
+    // reuse the port. Decided from registers, to keep the address path short.
+    wire          core_a  = (c_state == C_IDLE) && mem_valid;
+    wire          ck_rd   = (ck_left != 0) && !core_a;
+    wire          a_en    = core_lmem || ck_rd;
     wire [3:0]    a_we    = core_lmem ? mem_wstrb : 4'b0;
-    wire [AW-1:0] a_addr  = ad_off[OB-1:2];
+    wire [AW-1:0] a_addr  = core_a ? ad_off[OB-1:2] : ck_addr;
     wire [31:0]   a_wdata = mem_wdata;
     reg  [31:0]   a_rdata;
 
@@ -401,11 +447,24 @@ module ni #(
             err_chk      <= 1'b0;
             sw_reg       <= 32'b0;
             restart_cnt  <= 4'd0;
+            ck_left      <= {(AW+1){1'b0}};
+            ck_addr      <= {AW{1'b0}};
+            ck_got       <= 1'b0;
+            ck_sum       <= 32'b0;
+            ck_seed      <= 32'd1;
         end else begin
             mem_ready <= 1'b0;      // single-cycle ack by default
             if (restart_cnt != 0) restart_cnt <= restart_cnt - 1'b1;
             rq_push    = 1'b0;
             rq_pop     = 1'b0;
+
+            // ---------------- copy check ----------------
+            ck_got <= ck_rd;
+            if (ck_rd) begin
+                ck_left <= ck_left - 1'b1;
+                ck_addr <= ck_addr + 1'b1;
+            end
+            if (ck_got) ck_sum <= {ck_sum[30:0], ck_sum[31]} + a_rdata;
 
             // ---------------- receive ----------------
             if (rx_fire) begin
@@ -475,6 +534,13 @@ module ni #(
                         if (rx_wstrb[3]) sw_reg[31:24] <= rx_data[31:24];
                     end else if (rx_off == CSR_CORE) begin
                         if (rx_data[0]) restart_cnt <= 4'hF;     // restart this tile's core
+                    end else if (rx_from_gw && rx_off == CSR_CK_SD) begin
+                        ck_seed <= rx_data;
+                    end else if (rx_from_gw && rx_off == CSR_CK_GO) begin
+                        ck_addr <= rx_data[OB-1:2];
+                        ck_left <= rx_data[16 +: AW+1];
+                        ck_got  <= 1'b0;
+                        ck_sum  <= ck_seed;
                     end
                     rx_have <= 1'b0;
                 end else if (b_rd) begin
@@ -524,6 +590,13 @@ module ni #(
                                     if (mem_wstrb[1]) sw_reg[15: 8] <= mem_wdata[15: 8];
                                     if (mem_wstrb[2]) sw_reg[23:16] <= mem_wdata[23:16];
                                     if (mem_wstrb[3]) sw_reg[31:24] <= mem_wdata[31:24];
+                                end else if (ad_off == CSR_CK_SD) begin
+                                    ck_seed <= mem_wdata;
+                                end else if (ad_off == CSR_CK_GO) begin
+                                    ck_addr <= mem_wdata[OB-1:2];
+                                    ck_left <= mem_wdata[16 +: AW+1];
+                                    ck_got  <= 1'b0;
+                                    ck_sum  <= ck_seed;
                                 end
                                 mem_ready <= 1'b1;
                             end else begin

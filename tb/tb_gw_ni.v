@@ -61,6 +61,7 @@ module tb_gw_ni;
     wire [NT*8-1:0]  rt_drop_cnt;
     wire [NT*10-1:0] bist_status;
     wire             mesh_done;
+    wire [`NOC_LINKS_W-1:0] sw_dead;
 
     noc_mesh #(.LINK_FAULT_MASK(FMASK), .LINK_FAULT_MODE(1)) u_mesh (
         .clk(clk), .rst_n(rst_n),
@@ -71,7 +72,7 @@ module tb_gw_ni;
         .rt_in_err(rt_in_err), .rt_out_dead(rt_out_dead),
         .rt_out_wd(rt_out_wd), .rt_drop_cnt(rt_drop_cnt),
         .fault_rt_mask({4*NT{1'b0}}), .fault_rt_flip(1'b0), .fault_router({`NOC_NUM_TILES{1'b0}}),
-        .bist_status(bist_status), .bist_done(mesh_done)
+        .bist_status(bist_status), .sw_dead(sw_dead), .bist_done(mesh_done)
     );
 
     // ---------------- tiles 0, 1: testbench cores ----------------
@@ -145,7 +146,8 @@ module tb_gw_ni;
         .m_axis_s2mm_tvalid(s2_tvalid), .m_axis_s2mm_tready(s2_tready),
         .err_flags(err3), .sw_status(sw3), .gw_flags(gw_flags), .gw_info(gw_info),
         .bist_mesh_done(mesh_done), .bist_own_status(bist_status[3*10 +: 10]),
-        .sys_ready(sys_ready), .avail(avail)
+        .sys_ready(sys_ready), .avail(avail), .sw_dead(sw_dead),
+        .rt_flags(31'b0)
     );
 
     axi_dma_model u_dma (
@@ -187,6 +189,32 @@ module tb_gw_ni;
     task rdw; input who; input [31:0] a; begin core_xfer(who, a, 32'b0, 4'h0); end endtask
 
     integer fails = 0, checks = 0;
+    // the NI's own sum of n words at byte offset off of tile `who`
+    reg [31:0] sum;
+    task copy_sum;
+        input        who;
+        input [15:0] off;
+        input [15:0] nw;
+        integer n;
+        begin
+            wr(who, (who << 12) + 32'h020, {nw, off});
+            n = 0;
+            rdw(who, (who << 12) + 32'h024);
+            while (rd != 0 && n < 400) begin repeat (2) @(posedge clk); #1 rdw(who, (who << 12) + 32'h024); n = n + 1; end
+            if (n >= 400) begin $display("  FAIL copy check never finished"); fails = fails + 1; end
+            rdw(who, (who << 12) + 32'h028);  sum = rd;
+        end
+    endtask
+    function [31:0] ref_sum;
+        input [31:0] first;
+        input integer nw;
+        integer k;
+        begin
+            ref_sum = 32'd1;
+            for (k = 0; k < nw; k = k + 1) ref_sum = {ref_sum[30:0], ref_sum[31]} + first + k;
+        end
+    endfunction
+
     task check;
         input        cond;
         input [8*60-1:0] name;
@@ -306,6 +334,53 @@ module tb_gw_ni;
             check(ok, "6 words landed in DDR model");
             wr (0, GW + 32'h10C, 32'h8);
 
+            // ---- 4b. copy check ----
+            $display("[4b] copy check in hardware");
+            rdw(0, GW + 32'h10C);  check(rd[5:4] == 2'b00, "both copies above passed the check");
+            // software can repeat the check with the copy's seed
+            rdw(0, GW + 32'h174);  wr(0, T0 + 32'h02C, rd);
+            copy_sum(0, 32'h200, 8);
+            rdw(0, GW + 32'h11C);  check(rd == sum, "software repeat: load sums equal");
+            check(sum == ref_sum(32'hA000_0000, 8), "and follow the documented rule");
+            // a bit damaged inside tile 0's interface on the way into its RAM
+            for (i = 0; i < 8; i = i + 1) u_dma.mem[16 + i] = 32'hC000_0000 + i;
+            wr (0, GW + 32'h100, T0 + 32'h300);
+            wr (0, DMA + 32'h18, 32'h40);
+            force u_ni0.b_wdata[7] = 1'b1;
+            wr (0, DMA + 32'h28, 32'd32);
+            rdw(0, GW + 32'h10C);
+            for (i = 0; i < 400 && rd[1] == 0 && rd[4] == 0; i = i + 1) rdw(0, GW + 32'h10C);
+            release u_ni0.b_wdata[7];
+            check(rd[4] == 1 && rd[1] == 0, "damaged load: rejected, never done");
+            rdw(0, GW + 32'h004);  check(rd[8] == 1, "error bit 8 set");
+            wr (0, GW + 32'h10C, 32'h10);
+            wr (0, GW + 32'h004, 32'h100);
+            // a bit damaged on the way out of tile 0's RAM
+            wr (0, GW + 32'h104, T0 + 32'h100);
+            wr (0, DMA + 32'h48, 32'h100);
+            wr (0, DMA + 32'h58, 32'd24);
+            force u_ni0.b_rdata[30] = 1'b1;
+            wr (0, GW + 32'h108, 32'd6);
+            rdw(0, GW + 32'h10C);
+            for (i = 0; i < 400 && rd[3] == 0 && rd[5] == 0; i = i + 1) rdw(0, GW + 32'h10C);
+            release u_ni0.b_rdata[30];
+            check(rd[5] == 1 && rd[3] == 0, "damaged store: rejected, never done");
+            wr (0, GW + 32'h10C, 32'h20);
+            wr (0, GW + 32'h004, 32'h100);
+            // the DDR address damaged on its way to the DMA
+            wr (0, GW + 32'h100, T0 + 32'h200);
+            force u_gw.m_axil_wdata[9] = 1'b1;
+            wr (0, DMA + 32'h18, 32'h40);
+            repeat (20) @(posedge clk);
+            release u_gw.m_axil_wdata[9];
+            wr (0, DMA + 32'h28, 32'd32);
+            expect_reject(0, 4'd10, "address read back wrong: reason 10");
+            wr (0, DMA + 32'h18, 32'h40);
+            wr (0, DMA + 32'h28, 32'd32);
+            wait_status(0, 4'b0010);
+            check(u_ni0.mem[(32'h200 >> 2) + 1] === 32'hC000_0001, "rewritten address: copy goes through");
+            wr (0, GW + 32'h10C, 32'h2);
+
             // ---- 5. misprograms ----
             $display("[5] misprogrammed requests are refused");
             wr (0, GW + 32'h100, T1 + 32'h200);                // another tile's RAM
@@ -355,6 +430,35 @@ module tb_gw_ni;
             check(err3[1] == 1, "err_illegal set by SLVERR");
             rdw(0, GW + 32'h400);  check(rd == 32'hDEAD_BEEF, "offset 0x400 read -> POISON");
             check(gw_flags[2] == 1'b0, "model reports no DMA error bits");
+
+            // ---- 8. a tile reports itself ----
+            $display("[8] a tile marks itself unavailable");
+            wr (1, GW + 32'h128, 32'h0);
+            rdw(0, GW + 32'h120);  check(rd[3:0] == 4'b1101, "only the writer's avail bit is cleared");
+            rdw(1, GW + 32'h114);
+            for (i = 0; i < 100 && !rd[31]; i = i + 1) rdw(1, GW + 32'h114);
+            check(rd[31] && rd[7:0] == 1, "tile 1 can still claim the lock");
+            wr (1, GW + 32'h118, 32'h8000_0000);
+            wr (1, GW + 32'h100, T1 + 32'h200);
+            wr (1, DMA + 32'h18, 32'h02C0_0000);
+            wr (1, DMA + 32'h28, 32'd32);
+            expect_reject(1, 4'd8, "its DMA request is refused: reason 8");
+            check(u_dma.mm2s_busy == 1'b0, "DMA never started");
+
+            // ---- 9. a link declared dead after start-up ----
+            $display("[9] link declared dead at run time");
+            wr (0, GW + 32'h170, 32'h0000_0002);               // tile 0 is not the owner
+            rdw(0, GW + 32'h170);  check(rd == 0, "non-owner write refused");
+            wr (1, GW + 32'h114, 32'h0);                       // tile 1 releases the lock
+            rdw(0, GW + 32'h114);
+            for (i = 0; i < 100 && !rd[31]; i = i + 1) rdw(0, GW + 32'h114);
+            wr (0, GW + 32'h170, 32'h0000_0002);               // link 0-2 (tile 0 south)
+            rdw(0, GW + 32'h170);  check(rd == 32'h2, "owner adds link 0-2");
+            check(u_mesh.g_row[0].g_col[0].u_router.port_disable[`NOC_P_S] == 1'b1, "router 0 stops using it");
+            rdw(0, GW + 32'h114);  check(rd[31], "tile 0 still reaches the gateway (detour)");
+            rdw(0, T2 + 32'h000);  check(rd == 2, "tile 0 still reads tile 2, round the ring");
+            check(rt_drop_cnt == {NT*8{1'b0}}, "nothing dropped");
+            wr (0, GW + 32'h114, 32'h0);
         end else if (FAULT == 2) begin
             // ---- a dead link found by BIST, routed around ----
             $display("[F2] link tile2 -> north silent from power-up");

@@ -59,7 +59,7 @@ module tb_bist;
             .port_disable({NT*5{1'b0}}), .err_clear(1'b0), \
             .rt_in_err(), .rt_out_dead(), .rt_out_wd(), .rt_drop_cnt(), \
             .fault_rt_mask(RTMASK), .fault_rt_flip(1'b0), .fault_router(RFAULT), .rt_status(rts[idx]), \
-            .bist_status(st[idx]), .bist_done(done[idx]));
+            .bist_status(st[idx]), .sw_dead({`NOC_LINKS_W{1'b0}}), .bist_done(done[idx]));
 
     `MESH(0, 16'b0,  1, 16'b0, 4'b0000)
     `MESH(1, F_T1_S, 1, 16'b0, 4'b0000)

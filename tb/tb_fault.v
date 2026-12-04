@@ -11,7 +11,9 @@
 //   load  DDR -> own RAM        store  own RAM -> DDR
 //   back  the stored words -> own RAM, then the core compares them
 // A copy is TOLD ok when the requester saw the done bit and no poison, hang or
-// time limit (the rules of demo_tests/programs/dma_lock.c), and RIGHT when the
+// time limit (the rules of demo_tests/programs/dma_lock.c). The gateway sets
+// done only after its copy check passes; a rejected copy (STATUS bit 4 or 5)
+// counts as not told ok. RIGHT means the
 // words, read by the testbench from the memories, are the expected ones and
 // the DMA was given the expected DDR address.
 // Prints one line:
@@ -51,6 +53,7 @@ module tb_fault;
     wire [NT*8-1:0]  rt_drop_cnt;
     wire [NT*10-1:0] bist_status, rt_status;
     wire             mesh_done;
+    wire [`NOC_LINKS_W-1:0] sw_dead;
 
     noc_mesh u_mesh (
         .clk(clk), .rst_n(rst_n),
@@ -61,7 +64,7 @@ module tb_fault;
         .rt_in_err(rt_in_err), .rt_out_dead(rt_out_dead),
         .rt_out_wd(rt_out_wd), .rt_drop_cnt(rt_drop_cnt),
         .fault_rt_mask(fault), .fault_rt_flip(1'b0), .fault_router({NT{1'b0}}),
-        .bist_status(bist_status), .rt_status(rt_status), .bist_done(mesh_done)
+        .bist_status(bist_status), .rt_status(rt_status), .sw_dead(sw_dead), .bist_done(mesh_done)
     );
 
     reg  [NC-1:0]    c_valid = 0;
@@ -84,7 +87,7 @@ module tb_fault;
             .in_flit(r2ni_flit[gt*FW +: FW]),
             .out_valid(ni2r_valid[gt]), .out_ready(ni2r_ready[gt]), .out_flit(ni2r_flit[gt*FW +: FW]),
             .err_flags(ni_err[gt*5 +: 5]), .sw_status(), .bist_status(bist_status[gt*10 +: 10]),
-            .core_trap(1'b0), .core_restart()
+            .core_trap(1'b0), .core_restart(), .rt_flags(31'b0)
         );
         integer w;
         if (gt == `GATE_NI) begin : m
@@ -123,7 +126,8 @@ module tb_fault;
         .m_axis_s2mm_tvalid(s2_tvalid), .m_axis_s2mm_tready(s2_tready),
         .err_flags(gw_err), .sw_status(), .gw_flags(gw_flags), .gw_info(),
         .bist_mesh_done(mesh_done), .bist_own_status(bist_status[NC*10 +: 10]),
-        .sys_ready(sys_ready), .avail(avail)
+        .sys_ready(sys_ready), .avail(avail), .sw_dead(sw_dead),
+        .rt_flags(31'b0)
     );
 
     axi_dma_model u_dma (
@@ -176,7 +180,7 @@ module tb_fault;
                 while (cyc - t0 < 40000 && cyc < LIMIT) begin
                     xfer(who, a, 0, 4'h0);
                     if (hung || rd === POISON) disable poll;
-                    if ((rd & mask) !== 32'b0 && ((rd & mask) === mask)) begin got = 1'b1; disable poll; end
+                    if ((rd & mask) !== 32'b0 && (rd & mask) !== 32'bx) begin got = 1'b1; disable poll; end
                 end
             end
         end
@@ -219,10 +223,10 @@ module tb_fault;
             xfer(who, DMA + 32'h00, 32'h1, 4'hF);
             xfer(who, DMA + 32'h18, a, 4'hF);
             xfer(who, DMA + 32'h28, WORDS*4, 4'hF);
-            wait_bit(who, GW + 32'h10C, 32'h2);
-            started = got;
+            wait_bit(who, GW + 32'h10C, 32'h12);      // done or rejected
+            started = got && rd[1] === 1'b1;
             if (got) begin
-                xfer(who, GW + 32'h10C, 32'h2, 4'hF);
+                xfer(who, GW + 32'h10C, 32'h12, 4'hF);
                 repeat (200) @(posedge clk);          // let the last posted words land
                 #1;
             end
@@ -259,10 +263,10 @@ module tb_fault;
                     xfer(who, DMA + 32'h48, zone(who) + 32'h800 + who*64, 4'hF);
                     xfer(who, DMA + 32'h58, WORDS*4, 4'hF);
                     xfer(who, GW + 32'h108, WORDS, 4'hF);
-                    wait_bit(who, GW + 32'h10C, 32'h8);
-                    started = got;
+                    wait_bit(who, GW + 32'h10C, 32'h28);
+                    started = got && rd[3] === 1'b1;
                     if (got) begin
-                        xfer(who, GW + 32'h10C, 32'h8, 4'hF);
+                        xfer(who, GW + 32'h10C, 32'h28, 4'hF);
                         repeat (50) @(posedge clk);
                         #1;
                     end

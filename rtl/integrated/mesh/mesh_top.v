@@ -137,6 +137,7 @@ module mesh_top #(
     wire [NT*FW-1:0] r2ni_flit;
 
     wire mesh_bist_done;
+    wire [`NOC_LINKS_W-1:0] gw_sw_dead;      // links the gateway declared dead after start-up
     wire gw_ready;
     assign sys_ready = (GW_EN != 0) ? gw_ready : mesh_bist_done;
     wire core_rst_n = rst_n & sys_ready;
@@ -154,6 +155,7 @@ module mesh_top #(
         .rt_in_err(rt_in_err), .rt_out_dead(rt_out_dead),
         .rt_out_wd(rt_out_wd), .rt_drop_cnt(rt_drop_cnt),
         .fault_rt_mask(fault_rt_mask), .fault_rt_flip(fault_rt_flip), .fault_router(fault_router),
+        .sw_dead(gw_sw_dead),
         .rt_status(rt_status),
         .bist_status(bist_status), .bist_done(mesh_bist_done)
     );
@@ -184,6 +186,7 @@ module mesh_top #(
             assign gw_info         = 32'b0;
             assign avail           = {NT{1'b0}};
             assign gw_ready        = 1'b0;
+            assign gw_sw_dead      = {`NOC_LINKS_W{1'b0}};
         end
     endgenerate
 
@@ -226,6 +229,10 @@ module mesh_top #(
 
             localparam integer IS_GW = (GW_EN != 0) && (t == GW_TILE);
 
+            // this tile's router flags, readable by software (CSR 0x01C)
+            wire [30:0] rt_flags = {|rt_drop_cnt[t*8 +: 8], rt_out_wd[t*5 +: 5], rt_out_dead[t*5 +: 5],
+                                    rt_in_err[t*5*`NOC_E_W +: 5*`NOC_E_W]};
+
             if (IS_GW) begin : g_gw
                 assign core_restart = 1'b0;
                 // gateway: AXI DMA bridge instead of a core and local RAM
@@ -259,8 +266,8 @@ module mesh_top #(
                     .sw_status(tile_sw[t*32 +: 32]),
                     .gw_flags(gw_flags), .gw_info(gw_info),
                     .bist_mesh_done(mesh_bist_done),
-                    .bist_own_status(bist_status[t*10 +: 10]),
-                    .sys_ready(gw_ready), .avail(avail)
+                    .bist_own_status(bist_status[t*10 +: 10]), .rt_flags(rt_flags),
+                    .sys_ready(gw_ready), .avail(avail), .sw_dead(gw_sw_dead)
                 );
             end else begin : g_ni
                 ni #(
@@ -281,7 +288,7 @@ module mesh_top #(
                     .out_flit(ni2r_flit[t*FW +: FW]),
                     .err_flags(tile_err[t*5 +: 5]),
                     .sw_status(tile_sw[t*32 +: 32]),
-                    .bist_status(bist_status[t*10 +: 10]),
+                    .bist_status(bist_status[t*10 +: 10]), .rt_flags(rt_flags),
                     .core_trap(tile_trap[t]), .core_restart(core_restart)
                 );
             end

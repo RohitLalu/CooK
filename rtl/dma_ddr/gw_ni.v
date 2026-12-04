@@ -26,9 +26,29 @@
 //          words; reads back the words still to deliver. N must equal the
 //          S2MM length already accepted, divided by 4 (else refused, reason 5).
 //   0x10C  STATUS    [0] mm2s armed  [1] mm2s done (sticky)
-//                    [2] s2mm busy   [3] s2mm done (sticky). Write 1 to clear
-//                    bits 1 and 3.
+//                    [2] s2mm busy   [3] s2mm done (sticky)
+//                    [4] mm2s rejected (sticky)  [5] s2mm rejected (sticky)
+//                    Write 1 to clear bits 1, 3, 4, 5. "Done" means checked
+//                    and right; "rejected" means the copy check failed, see
+//                    COPY CHECK below.
 //   0x110  MM2S_CNT  (ro) words sent since MM2S_DST was written
+//   0x01C  this tile's router flags (ro), same format as ni.v
+//   0x11C  MM2S_SUM  (ro) sum of the words taken from the DMA since MM2S_DST
+//          was written   0x124  S2MM_SUM (ro) sum of the words handed to the
+//          DMA since S2MM_CNT was accepted. Rule as in ni.v "COPY CHECK",
+//          starting at the copy's seed (0x174 MM2S_SEED, 0x178 S2MM_SEED, ro).
+//          The gateway checks every copy itself; these let software repeat
+//          the check (write the seed and the start to its own NI, compare).
+//   0x170  DEAD_LINKS  read: links declared dead after start-up (layout as
+//          the BIST dead-link mask). Write (DMA lock owner only, else
+//          refused with reason 1): OR the written bits in. Every router gets
+//          the mask on dedicated wires the same cycle and stops using those
+//          links; on the 2x2 mesh it routes around them. Bits can only be
+//          added; reset clears them.
+//   0x128  MARK (write) a tile reports its own interface as broken: whatever
+//          is written, the WRITER's avail bit is cleared until the next reset
+//          and its DMA requests are refused (reason 8). A bit can only be
+//          cleared, and a tile can only clear its own.
 //   0x200..0x2FF  axi_dma register window (AXI4-Lite)
 //   anything at 0x300 and above is illegal: reads return POISON, writes are
 //   dropped, err_illegal is set.
@@ -49,8 +69,8 @@
 //   bit 2 poison TAIL received.   bit 3 stale/unexpected response.
 //   bit 4 check-bit error on a received flit.
 //
-// LIMITS: MM2S writes are posted -- a lost one is not detected here (read back
-// to confirm, as with ni.v). S2MM has one outstanding read.
+// LIMITS: MM2S writes are posted -- a lost one is not detected here (compare
+// MM2S_SUM with the tile's own sum). S2MM has one outstanding read.
 //
 // ---------------------------------------------------------------------------
 // BIST CONTROL POINT
@@ -78,6 +98,23 @@
 //            transfer is moving, the lock is taken back (error "lease").
 //   Only the owner may write 0x100-0x10C or the DMA window. Reads stay open.
 //
+// COPY CHECK (end to end, in hardware)
+//   Every word of a copy is added up at the DMA stream (MM2S_SUM, S2MM_SUM).
+//   When the last word has gone, the gateway has the owner's NI add up the
+//   same words in its RAM (ni.v CSRs 0x02C seed, 0x020 start, 0x024 busy,
+//   0x028 sum) and compares. Equal: the done bit rises. Different, or no
+//   answer after the usual retries: the rejected bit rises, err bit 8 is set
+//   and done stays low. So a done copy is a right copy, a lost or damaged
+//   word anywhere between the DMA and the tile RAM is caught, and software
+//   needs no change. Each copy has its own seed, so a stale sum from an
+//   earlier check cannot pass. The transfer counts as moving (busy) until
+//   the check ends.
+//
+// ADDRESS READ-BACK
+//   After the gateway writes a DDR address (MM2S_SA, S2MM_DA) to the DMA it
+//   reads it back. A different value (a fault on the way to the DMA) makes
+//   the LENGTH write refused with reason 10.
+//
 // CHECKS AT THE "GO" WRITE (the DMA LENGTH registers start a transfer)
 //   The LENGTH write is forwarded to the DMA only if every check passes:
 //     owner's tile available (BIST), length and addresses 4-byte aligned and
@@ -93,6 +130,7 @@
 //            [3:0] reason: 1 no lock  2 DDR zone  3 tile range  4 alignment
 //            5 S2MM count/length  6 register not writable  7 busy
 //            8 tile not available / BIST not done  9 MM2S destination not armed
+//            10 DDR address read back from the DMA differs
 //
 // DDR ZONES (parameters RG_*), default for the 128 MB DDR2:
 //     Z0 0x0000_0000 40 MB tile 0     B0 0x0280_0000 4 MB tiles 0, 2
@@ -103,7 +141,7 @@
 //
 // ERROR FLAGS: CSR 0x004 bits 0-4 as in ni.v, plus [5] request rejected,
 //   [6] lock lease expired, [7] DMA reported an error (seen when its status
-//   register is read). err_flags carries bits 0-4, gw_flags bits 5-7.
+//   register is read), [8] a copy failed its check. err_flags carries bits 0-4, gw_flags bits 5-7.
 
 `timescale 1ns/1ps
 `include "noc_defs.vh"
@@ -182,8 +220,11 @@ module gw_ni #(
     // ---- BIST ----
     input  wire        bist_mesh_done,
     input  wire [9:0]  bist_own_status,
+    input  wire [30:0] rt_flags,         // this tile's router, CSR 0x01C
     output wire        sys_ready,
-    output wire [`NOC_NUM_TILES-1:0] avail
+    output wire [`NOC_NUM_TILES-1:0] avail,
+    // links declared dead after start-up (CSR 0x170), to every router
+    output wire [`NOC_LINKS_W-1:0]  sw_dead
 );
 
 `include "noc_funcs.vh"
@@ -207,7 +248,17 @@ module gw_ni #(
     localparam [OB-1:0] G_MM2S_CNT   = 'h110;
     localparam [OB-1:0] G_LOCK       = 'h114;
     localparam [OB-1:0] G_REJECT     = 'h118;
+    localparam [OB-1:0] G_MM2S_SUM   = 'h11C;
     localparam [OB-1:0] G_BIST       = 'h120;
+    localparam [OB-1:0] G_S2MM_SUM   = 'h124;
+    localparam [OB-1:0] G_MARK       = 'h128;
+    localparam [OB-1:0] CSR_RT       = 'h01C;
+    localparam [OB-1:0] G_DEAD       = 'h170;
+    localparam [OB-1:0] G_MM2S_SEED  = 'h174;
+    localparam [OB-1:0] G_S2MM_SEED  = 'h178;
+    // the owner NI's copy-check CSRs (ni.v)
+    localparam [OB-1:0] T_CK_GO = 'h020, T_CK_N = 'h024, T_CK_S = 'h028, T_CK_SD = 'h02C;
+    localparam DLW = `NOC_LINKS_W;
     localparam [OB-1:0] G_BIST_T     = 'h130;
     localparam [OB-1:0] CSR_BIST     = 'h014;
     // direct-mode axi_dma registers (offset inside the DMA window)
@@ -215,7 +266,7 @@ module gw_ni #(
                      D_S2MM_CR = 8'h30, D_S2MM_SR = 8'h34, D_S2MM_DA = 8'h48, D_S2MM_LEN = 8'h58;
     // reject reasons
     localparam [3:0] R_LOCK = 4'd1, R_ZONE = 4'd2, R_TILE = 4'd3, R_ALIGN = 4'd4, R_COUNT = 4'd5,
-                     R_REG = 4'd6, R_BUSY = 4'd7, R_UNAVAIL = 4'd8, R_NOARM = 4'd9;
+                     R_REG = 4'd6, R_BUSY = 4'd7, R_UNAVAIL = 4'd8, R_NOARM = 4'd9, R_ADDR = 4'd10;
     localparam integer LW = $clog2(LEASE_CYCLES + 1);
     localparam integer NT = `NOC_NUM_TILES;
     localparam [OB-1:0] DMA_BASE     = 'h200;
@@ -234,6 +285,9 @@ module gw_ni #(
         end
         if (OB < 10) begin : gw_check_ob
             NOC_CONFIG_ERROR_gw_ni_needs_at_least_1KB_tile_window u_err ();
+        end
+        if (OB > 16) begin : gw_check_ob16
+            NOC_CONFIG_ERROR_gw_ni_copy_check_assumes_at_most_64KB_tiles u_err ();
         end
         if (RSP_Q_DEPTH < 1) begin : gw_check_q
             NOC_CONFIG_ERROR_gw_ni_response_queue_depth_below_1 u_err ();
@@ -264,7 +318,26 @@ module gw_ni #(
     // State
     // ---------------------------------------------------------------
     reg        err_timeout, err_illegal, err_poison, err_stale, err_chk;
-    reg        err_rej, err_lease, err_dma;
+    reg        err_rej, err_lease, err_dma, err_vf;
+    reg [DLW-1:0] dead_r;                         // CSR 0x170
+    assign sw_dead = dead_r;
+
+    // copy check: one at a time; vf_mm / vf_s2 = that direction waits for it
+    localparam [2:0] VF_IDLE = 3'd0, VF_SEED = 3'd1, VF_GO = 3'd2, VF_RD = 3'd3, VF_WAIT = 3'd4;
+    reg [2:0]     vf_state;
+    reg           vf_mm, vf_s2, vf_kind;     // kind 0 = MM2S, 1 = S2MM
+    reg           vf_ph;                     // 0: polling busy, 1: reading the sum
+    reg [IW-1:0]  vf_tile;
+    reg [15:0]    vf_off, vf_n;
+    reg [31:0]    vf_exp, vf_seed, vf_seq;
+    reg [TW-1:0]  vf_tag;
+    reg [TOW-1:0] vf_to;
+    reg [RW-1:0]  vf_retry;
+    reg [7:0]     vf_polls;
+    wire          vf_tx = (vf_state == VF_SEED) || (vf_state == VF_GO) || (vf_state == VF_RD);
+
+    // address read-back
+    reg           ax_chk, ax_int, addr_bad_mm, addr_bad_s2;
     reg [3:0]  rej_reason;
     reg [7:0]  rej_tile, lease_tile;
     reg [2:0]  dma_bits;
@@ -303,7 +376,8 @@ module gw_ni #(
     // MM2S path
     reg [31:0] mm2s_ptr;
     reg        mm2s_armed, mm2s_done;
-    reg [31:0] mm2s_cnt;
+    reg [31:0] mm2s_cnt, mm2s_sum, mm2s_start, mm2s_seed;
+    reg        mm2s_rej;
 
     // S2MM path
     localparam [1:0] S2_IDLE = 2'd0, S2_REQ = 2'd1, S2_WAIT = 2'd2, S2_PUSH = 2'd3;
@@ -311,7 +385,8 @@ module gw_ni #(
     reg [31:0]    s2_ptr;
     reg [15:0]    s2_rem;
     reg           s2_busy, s2_done;
-    reg [31:0]    s2_data;
+    reg [31:0]    s2_data, s2_sum, s2_start, s2_seed;
+    reg           s2_rej;
     reg [TW-1:0]  s2_tag;
     reg [IW-1:0]  s2_tgt;
     reg [TOW-1:0] timeout_cnt;
@@ -342,15 +417,21 @@ module gw_ni #(
         input [OB-1:0] off;
         begin
             csr_read = (off == CSR_ID)     ? MY_ID :
-                       (off == CSR_ERR)    ? {24'b0, err_dma, err_lease, err_rej, err_flags} :
+                       (off == CSR_ERR)    ? {23'b0, err_vf, err_dma, err_lease, err_rej, err_flags} :
                        (off == CSR_SW)     ? sw_reg :
                        (off == CSR_NT)     ? `NOC_NUM_TILES :
                        (off == CSR_KIND)   ? 32'd1 :
                        (off == G_MM2S_DST) ? mm2s_ptr :
                        (off == G_S2MM_SRC) ? s2_ptr :
                        (off == G_S2MM_CNT) ? {16'b0, s2_rem} :
-                       (off == G_STATUS)   ? {28'b0, s2_done, s2_busy, mm2s_done, mm2s_armed} :
+                       (off == G_STATUS)   ? {26'b0, s2_rej, mm2s_rej, s2_done, s2_busy, mm2s_done, mm2s_armed} :
                        (off == G_MM2S_CNT) ? mm2s_cnt :
+                       (off == G_MM2S_SUM) ? mm2s_sum :
+                       (off == G_S2MM_SUM) ? s2_sum :
+                       (off == CSR_RT)     ? {1'b0, rt_flags} :
+                       (off == G_DEAD)     ? {{(32-DLW){1'b0}}, dead_r} :
+                       (off == G_MM2S_SEED) ? mm2s_seed :
+                       (off == G_S2MM_SEED) ? s2_seed :
                        (off == G_REJECT)   ? {err_rej, 7'b0, rej_tile, 12'b0, rej_reason} :
                        (off == G_BIST)     ? {ready_r, 15'b0, {(16-NT){1'b0}}, avail_r} :
                        (off == CSR_BIST)   ? {6'b0, ~bist_own_status, 6'b0, bist_own_status} :
@@ -384,6 +465,8 @@ module gw_ni #(
     wire rx_dma  = (rx_off >= DMA_BASE) && (rx_off < DMA_END);
     wire rsp_match = rx_have && rx_is_resp && (s2_state == S2_WAIT) &&
                      (rx_src == s2_tgt) && (rx_tag == s2_tag);
+    wire vf_match  = rx_have && rx_is_resp && (vf_state == VF_WAIT) &&
+                     (rx_src == vf_tile) && (rx_tag == vf_tag);
 
     // ---------------------------------------------------------------
     // Response queue: reads we owe to other tiles
@@ -434,7 +517,7 @@ module gw_ni #(
     reg [FW-1:0] tx_head, tx_tail;
 
     assign s_axis_mm2s_tready = mm2s_armed && (tx_state == TX_IDLE) && rq_empty &&
-                                (s2_state != S2_REQ);
+                                (s2_state != S2_REQ) && !vf_tx;
     wire mm2s_take = s_axis_mm2s_tvalid && s_axis_mm2s_tready;
 
     assign m_axis_s2mm_tdata  = s2_data;
@@ -468,7 +551,7 @@ module gw_ni #(
     wire       rel_ok     = (rel == D_MM2S_CR) || (rel == D_MM2S_SR) || (rel == D_MM2S_SA) ||
                             (rel == D_MM2S_LEN) || (rel == D_S2MM_CR) || (rel == D_S2MM_SR) ||
                             (rel == D_S2MM_DA) || (rel == D_S2MM_LEN);
-    wire       moving     = mm2s_go || s2_busy;
+    wire       moving     = mm2s_go || s2_busy;   // both stay set until the copy check ends
     wire       len_bad    = (rx_data == 32'b0) || (rx_data[1:0] != 2'b00);
     wire [32:0] mm_end    = {21'b0, m_off} + {1'b0, rx_data};
     wire [32:0] s2_end    = {21'b0, s_off} + {1'b0, rx_data};
@@ -479,12 +562,14 @@ module gw_ni #(
     wire [3:0] mm_code = !avail_r[lk_owner]                     ? R_UNAVAIL :
                          (len_bad || sh_mm2s_sa[1:0] != 2'b00)  ? R_ALIGN :
                          !mm2s_armed                            ? R_NOARM :
+                         addr_bad_mm                            ? R_ADDR :
                          mm2s_go                                ? R_BUSY :
                          mm_tile_bad                            ? R_TILE :
                          !zone_ok(lk_owner, sh_mm2s_sa, rx_data) ? R_ZONE : 4'd0;
     wire [3:0] s2_code = !avail_r[lk_owner]                     ? R_UNAVAIL :
                          (len_bad || sh_s2mm_da[1:0] != 2'b00)  ? R_ALIGN :
                          (s2_busy || s2_len_ok)                 ? R_BUSY :
+                         addr_bad_s2                            ? R_ADDR :
                          s2_tile_bad                            ? R_TILE :
                          !zone_ok(lk_owner, sh_s2mm_da, rx_data) ? R_ZONE : 4'd0;
 
@@ -534,6 +619,25 @@ module gw_ni #(
         end
     endtask
 
+    task vf_end;           // the copy check of the current copy is over
+        input ok;
+        begin
+            if (!vf_kind) begin
+                vf_mm     <= 1'b0;
+                mm2s_go   <= 1'b0;
+                mm2s_done <= ok;
+                mm2s_rej  <= !ok;
+            end else begin
+                vf_s2   <= 1'b0;
+                s2_busy <= 1'b0;
+                s2_done <= ok;
+                s2_rej  <= !ok;
+            end
+            if (!ok) err_vf <= 1'b1;
+            vf_state <= VF_IDLE;
+        end
+    endtask
+
     // ---------------------------------------------------------------
     // Control
     // ---------------------------------------------------------------
@@ -550,6 +654,15 @@ module gw_ni #(
             err_stale <= 1'b0;  err_chk <= 1'b0;
             sw_reg <= 32'b0;
             mm2s_ptr <= 32'b0;  mm2s_armed <= 1'b0;  mm2s_done <= 1'b0;  mm2s_cnt <= 32'b0;
+            mm2s_sum <= 32'b0;  s2_sum <= 32'b0;
+            mm2s_start <= 32'b0;  mm2s_seed <= 32'b0;  mm2s_rej <= 1'b0;
+            s2_start <= 32'b0;  s2_seed <= 32'b0;  s2_rej <= 1'b0;
+            err_vf <= 1'b0;  dead_r <= {DLW{1'b0}};
+            vf_state <= VF_IDLE;  vf_mm <= 1'b0;  vf_s2 <= 1'b0;  vf_kind <= 1'b0;  vf_ph <= 1'b0;
+            vf_tile <= {IW{1'b0}};  vf_off <= 16'b0;  vf_n <= 16'b0;
+            vf_exp <= 32'b0;  vf_seed <= 32'b0;  vf_seq <= 32'd1;
+            vf_tag <= {TW{1'b0}};  vf_to <= {TOW{1'b0}};  vf_retry <= {RW{1'b0}};  vf_polls <= 8'b0;
+            ax_chk <= 1'b0;  ax_int <= 1'b0;  addr_bad_mm <= 1'b0;  addr_bad_s2 <= 1'b0;
             s2_state <= S2_IDLE;  s2_ptr <= 32'b0;  s2_rem <= 16'b0;
             s2_busy <= 1'b0;  s2_done <= 1'b0;  s2_data <= 32'b0;
             s2_tag <= {TW{1'b0}};  s2_tgt <= {IW{1'b0}};
@@ -619,7 +732,17 @@ module gw_ni #(
                 AX_B: begin
                     if (m_axil_bvalid) begin
                         if (m_axil_bresp != 2'b00) err_illegal <= 1'b1;
-                        ax_state <= AX_IDLE;
+                        if (ax_chk) begin
+                            // read the DDR address back before it can be used
+                            m_axil_araddr  <= m_axil_awaddr;
+                            m_axil_arvalid <= 1'b1;
+                            ax_off         <= DMA_BASE + m_axil_awaddr[7:0];
+                            ax_chk         <= 1'b0;
+                            ax_int         <= 1'b1;
+                            ax_state       <= AX_AR;
+                        end else begin
+                            ax_state <= AX_IDLE;
+                        end
                     end
                 end
                 AX_AR: begin
@@ -636,7 +759,14 @@ module gw_ni #(
                             err_dma  <= 1'b1;
                             dma_bits <= m_axil_rdata[6:4];
                         end
-                        if (m_axil_rresp != 2'b00) begin
+                        if (ax_int) begin
+                            // our own read-back: nothing is owed to a tile
+                            if (ax_off[7:0] == D_MM2S_SA)
+                                addr_bad_mm <= (m_axil_rresp != 2'b00) || (m_axil_rdata != sh_mm2s_sa);
+                            else
+                                addr_bad_s2 <= (m_axil_rresp != 2'b00) || (m_axil_rdata != sh_s2mm_da);
+                            ax_int <= 1'b0;
+                        end else if (m_axil_rresp != 2'b00) begin
                             err_illegal <= 1'b1;
                             rq_put(ax_dst, ax_tag, ax_off, POISON);
                         end else begin
@@ -665,6 +795,21 @@ module gw_ni #(
                         // answer to our S2MM read
                         s2_data  <= rx_data;
                         s2_state <= S2_PUSH;
+                    end else if (vf_match) begin
+                        // answer to a copy-check read
+                        if (vf_ph)
+                            vf_end(rx_data == vf_exp);
+                        else if (rx_data == 32'b0) begin
+                            vf_ph    <= 1'b1;
+                            vf_retry <= {RW{1'b0}};
+                            vf_state <= VF_RD;
+                        end else if (rx_data == POISON || vf_polls == 8'hFF)
+                            vf_end(1'b0);
+                        else begin
+                            vf_polls <= vf_polls + 1'b1;
+                            vf_retry <= {RW{1'b0}};
+                            vf_state <= VF_RD;
+                        end
                     end else begin
                         err_stale <= 1'b1;
                     end
@@ -675,7 +820,10 @@ module gw_ni #(
                         if (!is_owner) begin
                             reject(ready_r ? R_LOCK : R_UNAVAIL);
                         end else if (rx_dma) begin
-                            if (!rel_ok)
+                            if (ax_state != AX_IDLE) begin
+                                // stall until the AXI engine is free, so the checks
+                                // below see a finished address read-back
+                            end else if (!rel_ok)
                                 reject(R_REG);
                             else if (rel == D_MM2S_LEN && mm_code != 4'd0)
                                 reject(mm_code);
@@ -683,7 +831,7 @@ module gw_ni #(
                                 reject(s2_code);
                             else if ((rel == D_MM2S_CR || rel == D_S2MM_CR) && moving)
                                 reject(R_BUSY);
-                            else if (ax_state == AX_IDLE) begin
+                            else begin
                                 // checks passed: forward to the DMA
                                 m_axil_awaddr  <= {{(10-8){1'b0}}, rel};
                                 m_axil_awvalid <= 1'b1;
@@ -693,6 +841,7 @@ module gw_ni #(
                                 ax_state       <= AX_W;
                                 if (rel == D_MM2S_SA)  sh_mm2s_sa <= rx_data;
                                 if (rel == D_S2MM_DA)  sh_s2mm_da <= rx_data;
+                                ax_chk <= (rel == D_MM2S_SA) || (rel == D_S2MM_DA);
                                 if (rel == D_MM2S_LEN) mm2s_go    <= 1'b1;
                                 if (rel == D_S2MM_LEN) begin
                                     s2_len_ok <= 1'b1;
@@ -700,15 +849,19 @@ module gw_ni #(
                                 end
                                 rx_have <= 1'b0;
                             end
-                            // else: stall (leave rx_have set) until the AXI engine is free
                         end else if (rx_off == G_MM2S_DST) begin
                             if (mm2s_go) begin
                                 reject(R_BUSY);
                             end else begin
                                 mm2s_ptr   <= rx_data;
                                 mm2s_cnt   <= 32'b0;
+                                mm2s_sum   <= vf_seq;
+                                mm2s_seed  <= vf_seq;
+                                vf_seq     <= vf_seq + 1'b1;
+                                mm2s_start <= rx_data;
                                 mm2s_armed <= 1'b1;
                                 mm2s_done  <= 1'b0;
+                                mm2s_rej   <= 1'b0;
                                 rx_have    <= 1'b0;
                             end
                         end else if (rx_off == G_S2MM_SRC) begin
@@ -726,6 +879,11 @@ module gw_ni #(
                                 s2_rem    <= rx_data[15:0];
                                 s2_busy   <= 1'b1;
                                 s2_done   <= 1'b0;
+                                s2_rej    <= 1'b0;
+                                s2_sum    <= vf_seq;
+                                s2_seed   <= vf_seq;
+                                vf_seq    <= vf_seq + 1'b1;
+                                s2_start  <= s2_ptr;
                                 retry_cnt <= {RW{1'b0}};
                                 s2_state  <= S2_REQ;
                                 rx_have   <= 1'b0;
@@ -733,6 +891,8 @@ module gw_ni #(
                         end else begin   // G_STATUS: clear sticky done bits
                             if (rx_data[1]) mm2s_done <= 1'b0;
                             if (rx_data[3]) s2_done   <= 1'b0;
+                            if (rx_data[4]) mm2s_rej  <= 1'b0;
+                            if (rx_data[5]) s2_rej    <= 1'b0;
                             rx_have <= 1'b0;
                         end
                     end else begin
@@ -746,6 +906,7 @@ module gw_ni #(
                             if (rx_data[5]) err_rej     <= 1'b0;
                             if (rx_data[6]) err_lease   <= 1'b0;
                             if (rx_data[7]) err_dma     <= 1'b0;
+                            if (rx_data[8]) err_vf      <= 1'b0;
                         end else if (rx_off == CSR_SW) begin
                             if (rx_wstrb[0]) sw_reg[ 7: 0] <= rx_data[ 7: 0];
                             if (rx_wstrb[1]) sw_reg[15: 8] <= rx_data[15: 8];
@@ -764,6 +925,15 @@ module gw_ni #(
                             end else begin
                                 lk_req[rx_src] <= 1'b0;      // withdraw a queued request
                             end
+                        end else if (rx_off == G_DEAD) begin
+                            if (is_owner) dead_r <= dead_r | rx_data[DLW-1:0];
+                            else begin
+                                err_rej    <= 1'b1;
+                                rej_reason <= R_LOCK;
+                                rej_tile   <= {{(8-IW){1'b0}}, rx_src};
+                            end
+                        end else if (rx_off == G_MARK) begin
+                            avail_r[rx_src] <= 1'b0;
                         end else if (rx_off == G_REJECT) begin
                             if (rx_data[31]) err_rej <= 1'b0;
                         end else if (rx_off >= DMA_END) begin
@@ -872,16 +1042,47 @@ module gw_ni #(
                 end
                 S2_PUSH: begin
                     if (m_axis_s2mm_tready) begin
+                        s2_sum    <= {s2_sum[30:0], s2_sum[31]} + m_axis_s2mm_tdata;
                         s2_ptr    <= s2_ptr + 32'd4;
                         s2_rem    <= s2_rem - 1'b1;
                         retry_cnt <= {RW{1'b0}};
                         if (s2_rem == 16'd1) begin
-                            s2_busy   <= 1'b0;
-                            s2_done   <= 1'b1;
+                            vf_s2     <= 1'b1;          // busy until the copy check ends
                             s2_len_ok <= 1'b0;
                             s2_state  <= S2_IDLE;
                         end else begin
                             s2_state <= S2_REQ;
+                        end
+                    end
+                end
+                default: ;
+            endcase
+
+            // ---------------- copy check ----------------
+            case (vf_state)
+                VF_IDLE: begin
+                    if (vf_mm || vf_s2) begin
+                        // the owner's own RAM holds the copy (checked at the go write)
+                        vf_kind  <= !vf_mm;
+                        vf_tile  <= lk_owner;
+                        vf_off   <= vf_mm ? mm2s_start[15:0] : s2_start[15:0];
+                        vf_n     <= vf_mm ? mm2s_cnt[15:0]   : s2_len_w;
+                        vf_exp   <= vf_mm ? mm2s_sum         : s2_sum;
+                        vf_seed  <= vf_mm ? mm2s_seed        : s2_seed;
+                        vf_ph    <= 1'b0;
+                        vf_polls <= 8'b0;
+                        vf_retry <= {RW{1'b0}};
+                        vf_state <= VF_SEED;
+                    end
+                end
+                VF_WAIT: begin
+                    vf_to <= vf_to + 1'b1;
+                    if (!vf_match && vf_to >= TIMEOUT_CYCLES) begin
+                        if (vf_retry < RETRY_MAX) begin
+                            vf_retry <= vf_retry + 1'b1;
+                            vf_state <= VF_RD;
+                        end else begin
+                            vf_end(1'b0);               // the owner's NI does not answer
                         end
                     end
                 end
@@ -930,7 +1131,26 @@ module gw_ni #(
                             s2_data     <= POISON;
                             s2_state    <= S2_PUSH;
                         end
+                    end else if (vf_tx) begin
+                        // copy check: seed, start, then reads of busy / sum
+                        tx_head <= noc_make_flit(T_HEAD, 1'b0, MY_ID[IW-1:0], noc_id_x(vf_tile), noc_id_y(vf_tile),
+                                                 make_hdr((vf_state == VF_SEED) ? T_CK_SD : (vf_state == VF_GO) ? T_CK_GO :
+                                                          vf_ph ? T_CK_S : T_CK_N,
+                                                          vf_state != VF_RD, 1'b0,
+                                                          (vf_state != VF_RD) ? 4'hF : 4'h0, vf_tag + 1'b1));
+                        tx_tail <= noc_make_flit(T_TAIL, 1'b0, MY_ID[IW-1:0], noc_id_x(vf_tile), noc_id_y(vf_tile),
+                                                 (vf_state == VF_SEED) ? vf_seed :
+                                                 (vf_state == VF_GO) ? {vf_n, vf_off} : 32'b0);
+                        tx_state <= TX_HEAD;
+                        vf_tag   <= vf_tag + 1'b1;
+                        if (vf_state == VF_RD) begin
+                            vf_to    <= {TOW{1'b0}};
+                            vf_state <= VF_WAIT;
+                        end else begin
+                            vf_state <= vf_state + 1'b1;     // seed -> start -> first read
+                        end
                     end else if (mm2s_take) begin
+                        mm2s_sum <= {mm2s_sum[30:0], mm2s_sum[31]} + s_axis_mm2s_tdata;
                         if (m_ok) begin
                             tx_head <= noc_make_flit(T_HEAD, 1'b0, MY_ID[IW-1:0], m_x, m_y,
                                                      make_hdr(m_off, 1'b1, 1'b0, s_axis_mm2s_tkeep, {TW{1'b0}}));
@@ -944,8 +1164,7 @@ module gw_ni #(
                         end
                         if (s_axis_mm2s_tlast) begin
                             mm2s_armed <= 1'b0;
-                            mm2s_go    <= 1'b0;
-                            mm2s_done  <= 1'b1;
+                            vf_mm      <= 1'b1;         // mm2s_go stays set until the copy check ends
                         end
                     end
                 end

@@ -46,6 +46,9 @@
 //     * check bits fail on an idle input        -> drop flit          (E_CHK)
 //     * BODY/TAIL with no route held (orphan)    -> drop flit          (E_ORPHAN)
 //     * HEAD to a missing/disabled/dead port     -> drop flit          (E_ROUTE)
+//     * HEAD from the local port whose source is
+//       not this tile (a broken NI posing as
+//       another tile)                            -> drop flit          (E_PROTO)
 //     * check bits fail mid-packet, or source
 //       tag changes mid-packet                   -> replace the flit with a
 //                                                   poison TAIL, release (E_CHK/E_PROTO)
@@ -147,6 +150,7 @@ module noc_router #(
         end
     endfunction
     localparam integer MY_POS = ring_pos(MY_X, MY_Y);
+    localparam [IW-1:0] MY_TILE = MY_Y*`NOC_MESH_X + MY_X;
     localparam [2:0] CW  = (MY_POS == 0) ? E : (MY_POS == 1) ? S : (MY_POS == 2) ? W : N;
     localparam [2:0] CCW = (MY_POS == 0) ? S : (MY_POS == 1) ? W : (MY_POS == 2) ? N : E;
 
@@ -251,6 +255,8 @@ module noc_router #(
                         a_drop[ci] = 1'b1; e_chk[ci] = 1'b1;
                     end else if (f_type[ci] == T_BODY || f_type[ci] == T_TAIL) begin
                         a_drop[ci] = 1'b1; e_orph[ci] = 1'b1;
+                    end else if (ci == L && f_src[ci] != MY_TILE) begin
+                        a_drop[ci] = 1'b1; e_proto[ci] = 1'b1;
                     end else if (f_pois[ci] || !out_ok[f_route[ci]] || f_route[ci] == ci) begin
                         // no U-turns: X-Y never sends a flit back where it came from
                         a_drop[ci] = 1'b1; e_route[ci] = 1'b1;
@@ -489,7 +495,7 @@ module noc_router #(
                     if (e_chk[si] && c_in[si])                      err_q[si*`NOC_E_W + `NOC_E_CHK]    <= 1'b1;
                     if (e_orph[si])                                 err_q[si*`NOC_E_W + `NOC_E_ORPHAN] <= 1'b1;
                     if (e_route[si])                                err_q[si*`NOC_E_W + `NOC_E_ROUTE]  <= 1'b1;
-                    if (e_proto[si] && rel_in[si])                  err_q[si*`NOC_E_W + `NOC_E_PROTO]  <= 1'b1;
+                    if (e_proto[si] && (rel_in[si] || a_drop[si])) err_q[si*`NOC_E_W + `NOC_E_PROTO]  <= 1'b1;
                 end
                 if (ev_any && drop_q != 8'hFF)
                     drop_q <= drop_q + 1'b1;

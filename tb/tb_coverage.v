@@ -48,7 +48,7 @@ module tb_coverage;
         .port_disable({NT*5{1'b0}}), .err_clear(1'b0),
         .rt_in_err(), .rt_out_dead(), .rt_out_wd(), .rt_drop_cnt(),
         .fault_rt_mask({4*NT{1'b0}}), .fault_rt_flip(1'b0), .fault_router({NT{1'b0}}),
-        .bist_status(st), .rt_status(rts), .bist_done(done)
+        .bist_status(st), .rt_status(rts), .sw_dead({`NOC_LINKS_W{1'b0}}), .bist_done(done)
     );
 
     wire [LW-1:0] mask0 = u_m.dead_links[LW-1:0];    // every router holds the same mask

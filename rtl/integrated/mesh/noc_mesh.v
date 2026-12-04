@@ -74,12 +74,18 @@ module noc_mesh #(
     // router t sends to its local port (a broken crossbar output). Tie to 0.
     input  wire [`NOC_NUM_TILES-1:0]             fault_router,
 
+    // links declared dead after start-up (gateway CSR 0x170, gw_ni.v), the
+    // same mask in every router, on top of the BIST's. Tie to 0 without it.
+    input  wire [`NOC_LINKS_W-1:0]               sw_dead,
+
     // link BIST results
     output wire [`NOC_NUM_TILES*10-1:0]          bist_status,
     // router self-test results: router t at [10t +: 10] = {in_bad, out_bad}, 1 = failed
     output wire [`NOC_NUM_TILES*10-1:0]          rt_status,
     output wire                                  bist_done
 );
+
+`include "noc_funcs.vh"
 
     localparam integer NT = `NOC_NUM_TILES;
     localparam integer MX = `NOC_MESH_X;
@@ -114,6 +120,9 @@ module noc_mesh #(
                 // never send on an unverified outlink or onto a dead link
                 wire [4:0] port_dead;
                 wire [4:0] bist_dis = node_done[ID] ? port_dead : 5'b0;
+                // outputs onto a link declared dead after start-up
+                wire [4:0] sw_dis;
+                assign sw_dis[PL] = 1'b0;
 
                 // fault injection sits between the router and its BIST node, so the
                 // self-test sees what a broken router would send
@@ -143,8 +152,8 @@ module noc_mesh #(
                     .out_flit (ro_flit),
                     // the external override applies only after BIST: the router
                     // self-test must see the router as it is, not a debug setting
-                    .port_disable((node_done[ID] ? port_disable[ID*5 +: 5] : 5'b0) | bist_dis),
-                    .dead_links(dead_links[ID*`NOC_LINKS_W +: `NOC_LINKS_W]),
+                    .port_disable((node_done[ID] ? port_disable[ID*5 +: 5] : 5'b0) | bist_dis | sw_dis),
+                    .dead_links(dead_links[ID*`NOC_LINKS_W +: `NOC_LINKS_W] | sw_dead),
                     .err_clear(err_clear),
                     .in_err   (rt_in_err  [ID*5*`NOC_E_W +: 5*`NOC_E_W]),
                     .out_dead (rt_out_dead[ID*5 +: 5]),
@@ -189,6 +198,8 @@ module noc_mesh #(
                     localparam integer OPP = (gd == PN) ? PS : (gd == PS) ? PN :
                                              (gd == PE) ? PW : PE;
                     localparam integer FLT = LINK_FAULT_MASK[ID*4+gd] ? LINK_FAULT_MODE : 0;
+
+                    assign sw_dis[gd] = HAS ? sw_dead[noc_link_bit(ID, gd)] : 1'b0;
 
                     if (HAS) begin : g_link
                         // our output gd -> neighbour's input OPP

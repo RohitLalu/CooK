@@ -198,7 +198,7 @@ module tb_noc_router;
         $display("=== 2. output lock: two packets to one output never interleave ===");
         reset_all;
         push(W, mk(HEAD, 1, E, 32'h1111_0000)); push(W, mk(TAIL, 1, E, 32'h1111_0001));
-        push(L, mk(HEAD, 2, E, 32'h2222_0000)); push(L, mk(TAIL, 2, E, 32'h2222_0001));
+        push(L, mk(HEAD, 4, E, 32'h2222_0000)); push(L, mk(TAIL, 4, E, 32'h2222_0001));   // local: own tile 4
         run(8);
         check(lc[E] == 4, "four flits left E");
         check(lg[E*LD+0][`NOC_F_TYPE_LSB +: 2] == HEAD && lg[E*LD+1][`NOC_F_TYPE_LSB +: 2] == TAIL &&
@@ -234,7 +234,7 @@ module tb_noc_router;
         run(2);
         hold[W] = 1'b1;
         push(W, mk(TAIL, 1, E, 32'h1));
-        push(L, mk(HEADTAIL, 2, N, 32'h5));
+        push(L, mk(HEADTAIL, 4, N, 32'h5));
         push(S, mk(HEADTAIL, 3, E, 32'h6));        // must wait: E is locked
         run(4);
         check(lc[N] == 1, "N served while E is locked");
@@ -288,6 +288,18 @@ module tb_noc_router;
         check(drop_cnt == 2, "two drop events counted");
 
         // ------------------------------------------------------------
+        tnum = 41;
+        $display("=== 4b. the local port only accepts this tile's own source ===");
+        reset_all;
+        push(L, mk(HEADTAIL, 3, E, 32'h0));      // a broken NI posing as tile 3
+        push(L, mk(HEADTAIL, 4, E, 32'h5));      // the real tile 4 still gets through
+        run(12);
+        check(lc[E] == 1 && err_bit(L, `NOC_E_PROTO), "posing HEAD dropped, E_PROTO set on L");
+        reset_all;
+        push(W, mk(HEADTAIL, 3, E, 32'h0));      // other inputs carry other tiles' traffic
+        run(8);
+        check(lc[E] == 1 && in_err == 0, "a neighbour's packet is not affected");
+
         tnum = 5;
         $display("=== 5. mid-packet faults become poison TAILs ===");
         reset_all;
@@ -343,7 +355,7 @@ module tb_noc_router;
         run(LOCK_CYC);
         check(out_dead[N] && out_wd[N], "N declared dead");
         out_ready[N] = 1'b1;
-        push(L, mk(HEADTAIL, 2, N, 32'h0));
+        push(L, mk(HEADTAIL, 4, N, 32'h0));
         run(3);
         check(err_bit(L, `NOC_E_ROUTE), "new HEAD to dead N dropped with E_ROUTE");
 
