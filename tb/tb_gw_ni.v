@@ -355,24 +355,25 @@ module tb_gw_ni;
             rdw(0, GW + 32'h004);  check(rd[8] == 1, "error bit 8 set");
             wr (0, GW + 32'h10C, 32'h10);
             wr (0, GW + 32'h004, 32'h100);
-            // a bit damaged on the way out of tile 0's RAM
+            // a bit damaged on the gateway's way to the DMA (a wire: Vivado allows
+            // forcing a bit of a wire, not of a register)
             wr (0, GW + 32'h104, T0 + 32'h100);
             wr (0, DMA + 32'h48, 32'h100);
             wr (0, DMA + 32'h58, 32'd24);
-            force u_ni0.b_rdata[30] = 1'b1;
+            force u_gw.m_axis_s2mm_tdata[30] = 1'b1;
             wr (0, GW + 32'h108, 32'd6);
             rdw(0, GW + 32'h10C);
             for (i = 0; i < 400 && rd[3] == 0 && rd[5] == 0; i = i + 1) rdw(0, GW + 32'h10C);
-            release u_ni0.b_rdata[30];
+            release u_gw.m_axis_s2mm_tdata[30];
             check(rd[5] == 1 && rd[3] == 0, "damaged store: rejected, never done");
             wr (0, GW + 32'h10C, 32'h20);
             wr (0, GW + 32'h004, 32'h100);
             // the DDR address damaged on its way to the DMA
             wr (0, GW + 32'h100, T0 + 32'h200);
-            force u_gw.m_axil_wdata[9] = 1'b1;
+            force wdata[9] = 1'b1;
             wr (0, DMA + 32'h18, 32'h40);
             repeat (20) @(posedge clk);
-            release u_gw.m_axil_wdata[9];
+            release wdata[9];
             wr (0, DMA + 32'h28, 32'd32);
             expect_reject(0, 4'd10, "address read back wrong: reason 10");
             wr (0, DMA + 32'h18, 32'h40);
