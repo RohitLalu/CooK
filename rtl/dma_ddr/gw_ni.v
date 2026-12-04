@@ -110,10 +110,21 @@
 //   earlier check cannot pass. The transfer counts as moving (busy) until
 //   the check ends.
 //
-// ADDRESS READ-BACK
+// ADDRESS AND LENGTH READ-BACK
 //   After the gateway writes a DDR address (MM2S_SA, S2MM_DA) to the DMA it
 //   reads it back. A different value (a fault on the way to the DMA) makes
-//   the LENGTH write refused with reason 10.
+//   the LENGTH write refused with reason 10. The LENGTH registers are read
+//   back the same way; LENGTH starts the transfer, so a difference there
+//   makes the copy rejected at its end instead.
+//
+// WORD-COUNT GUARD
+//   A second, separate counter per direction limits a copy to the length the
+//   requester asked for, whatever the main counter or the DMA does:
+//     MM2S  words beyond LENGTH / 4 are dropped, not sent to the tile
+//     S2MM  the stream to the DMA ends (TLAST) when either counter says so
+//   If the two disagree, or TLAST from the DMA comes at another word, the
+//   copy is rejected. With the tile's landing window (ni.v) this keeps a
+//   broken gateway from writing outside the area a core asked for.
 //
 // CHECKS AT THE "GO" WRITE (the DMA LENGTH registers start a transfer)
 //   The LENGTH write is forwarded to the DMA only if every check passes:
@@ -338,6 +349,10 @@ module gw_ni #(
 
     // address read-back
     reg           ax_chk, ax_int, addr_bad_mm, addr_bad_s2;
+    // length read-back and word-count guard
+    reg [31:0]    sh_mm2s_len, sh_s2mm_len;
+    reg [15:0]    mm2s_exp, mm2s_n2, s2_n2;
+    reg           len_bad_mm, len_bad_s2;
     reg [3:0]  rej_reason;
     reg [7:0]  rej_tile, lease_tile;
     reg [2:0]  dma_bits;
@@ -522,7 +537,10 @@ module gw_ni #(
 
     assign m_axis_s2mm_tdata  = s2_data;
     assign m_axis_s2mm_tkeep  = 4'hF;
-    assign m_axis_s2mm_tlast  = (s2_rem == 16'd1);
+    // last word: either counter may end the stream, so it never runs over
+    wire s2_last_a = (s2_rem == 16'd1);
+    wire s2_last_b = (s2_n2 + 16'd1 == s2_len_w);
+    assign m_axis_s2mm_tlast  = s2_last_a || s2_last_b;
     assign m_axis_s2mm_tvalid = (s2_state == S2_PUSH);
 
     // ---------------------------------------------------------------
@@ -620,8 +638,10 @@ module gw_ni #(
     endtask
 
     task vf_end;           // the copy check of the current copy is over
-        input ok;
+        input sums_ok;
+        reg   ok;
         begin
+            ok = sums_ok && !(vf_kind ? len_bad_s2 : len_bad_mm);
             if (!vf_kind) begin
                 vf_mm     <= 1'b0;
                 mm2s_go   <= 1'b0;
@@ -663,6 +683,9 @@ module gw_ni #(
             vf_exp <= 32'b0;  vf_seed <= 32'b0;  vf_seq <= 32'd1;
             vf_tag <= {TW{1'b0}};  vf_to <= {TOW{1'b0}};  vf_retry <= {RW{1'b0}};  vf_polls <= 8'b0;
             ax_chk <= 1'b0;  ax_int <= 1'b0;  addr_bad_mm <= 1'b0;  addr_bad_s2 <= 1'b0;
+            sh_mm2s_len <= 32'b0;  sh_s2mm_len <= 32'b0;
+            mm2s_exp <= 16'b0;  mm2s_n2 <= 16'b0;  s2_n2 <= 16'b0;
+            len_bad_mm <= 1'b0;  len_bad_s2 <= 1'b0;
             s2_state <= S2_IDLE;  s2_ptr <= 32'b0;  s2_rem <= 16'b0;
             s2_busy <= 1'b0;  s2_done <= 1'b0;  s2_data <= 32'b0;
             s2_tag <= {TW{1'b0}};  s2_tgt <= {IW{1'b0}};
@@ -763,8 +786,13 @@ module gw_ni #(
                             // our own read-back: nothing is owed to a tile
                             if (ax_off[7:0] == D_MM2S_SA)
                                 addr_bad_mm <= (m_axil_rresp != 2'b00) || (m_axil_rdata != sh_mm2s_sa);
-                            else
+                            else if (ax_off[7:0] == D_S2MM_DA)
                                 addr_bad_s2 <= (m_axil_rresp != 2'b00) || (m_axil_rdata != sh_s2mm_da);
+                            else if (ax_off[7:0] == D_MM2S_LEN) begin
+                                if ((m_axil_rresp != 2'b00) || (m_axil_rdata != sh_mm2s_len)) len_bad_mm <= 1'b1;
+                            end else begin
+                                if ((m_axil_rresp != 2'b00) || (m_axil_rdata != sh_s2mm_len)) len_bad_s2 <= 1'b1;
+                            end
                             ax_int <= 1'b0;
                         end else if (m_axil_rresp != 2'b00) begin
                             err_illegal <= 1'b1;
@@ -841,8 +869,19 @@ module gw_ni #(
                                 ax_state       <= AX_W;
                                 if (rel == D_MM2S_SA)  sh_mm2s_sa <= rx_data;
                                 if (rel == D_S2MM_DA)  sh_s2mm_da <= rx_data;
-                                ax_chk <= (rel == D_MM2S_SA) || (rel == D_S2MM_DA);
-                                if (rel == D_MM2S_LEN) mm2s_go    <= 1'b1;
+                                ax_chk <= (rel == D_MM2S_SA) || (rel == D_S2MM_DA) ||
+                                          (rel == D_MM2S_LEN) || (rel == D_S2MM_LEN);
+                                if (rel == D_MM2S_LEN) begin
+                                    mm2s_go     <= 1'b1;
+                                    sh_mm2s_len <= rx_data;
+                                    mm2s_exp    <= rx_data[17:2];
+                                    mm2s_n2     <= 16'b0;
+                                    len_bad_mm  <= 1'b0;
+                                end
+                                if (rel == D_S2MM_LEN) begin
+                                    sh_s2mm_len <= rx_data;
+                                    len_bad_s2  <= 1'b0;
+                                end
                                 if (rel == D_S2MM_LEN) begin
                                     s2_len_ok <= 1'b1;
                                     s2_len_w  <= rx_data[17:2];
@@ -884,6 +923,7 @@ module gw_ni #(
                                 s2_seed   <= vf_seq;
                                 vf_seq    <= vf_seq + 1'b1;
                                 s2_start  <= s2_ptr;
+                                s2_n2     <= 16'b0;
                                 retry_cnt <= {RW{1'b0}};
                                 s2_state  <= S2_REQ;
                                 rx_have   <= 1'b0;
@@ -1045,8 +1085,10 @@ module gw_ni #(
                         s2_sum    <= {s2_sum[30:0], s2_sum[31]} + m_axis_s2mm_tdata;
                         s2_ptr    <= s2_ptr + 32'd4;
                         s2_rem    <= s2_rem - 1'b1;
+                        s2_n2     <= s2_n2 + 1'b1;
                         retry_cnt <= {RW{1'b0}};
-                        if (s2_rem == 16'd1) begin
+                        if (s2_last_a != s2_last_b) len_bad_s2 <= 1'b1;
+                        if (m_axis_s2mm_tlast) begin
                             vf_s2     <= 1'b1;          // busy until the copy check ends
                             s2_len_ok <= 1'b0;
                             s2_state  <= S2_IDLE;
@@ -1151,7 +1193,13 @@ module gw_ni #(
                         end
                     end else if (mm2s_take) begin
                         mm2s_sum <= {mm2s_sum[30:0], mm2s_sum[31]} + s_axis_mm2s_tdata;
-                        if (m_ok) begin
+                        if (mm2s_n2 != 16'hFFFF) mm2s_n2 <= mm2s_n2 + 1'b1;
+                        // TLAST must come with word LENGTH / 4, and nothing beyond it is sent
+                        if ((mm2s_n2 >= mm2s_exp) || (s_axis_mm2s_tlast != (mm2s_n2 + 16'd1 == mm2s_exp)))
+                            len_bad_mm <= 1'b1;
+                        if (mm2s_n2 >= mm2s_exp) begin
+                            // beyond the requested length: drop it
+                        end else if (m_ok) begin
                             tx_head <= noc_make_flit(T_HEAD, 1'b0, MY_ID[IW-1:0], m_x, m_y,
                                                      make_hdr(m_off, 1'b1, 1'b0, s_axis_mm2s_tkeep, {TW{1'b0}}));
                             tx_tail <= noc_make_flit(T_TAIL, 1'b0, MY_ID[IW-1:0], m_x, m_y,

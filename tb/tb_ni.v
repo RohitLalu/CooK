@@ -329,10 +329,19 @@ module tb_ni;
         core_rd(32'h0000_1F00); check(core_rdata == 32'h2222_2222, "write at 0xF00 (window end) dropped");
         check(err_flags[1], "out-of-window write flagged as illegal");
         core_wr(32'h0000_1004, 32'h2, 4'hF);
-        send_pkt(GW, hdr(12'h300, 1, 0, 4'hF, 0), 32'h600D_0003, 1'b0);  // gateway may write anywhere
+        send_pkt(GW, hdr(12'h300, 1, 0, 4'hF, 0), 32'hBAD0_0003, 1'b0);  // no DMA asked for: dropped
         run(8);
-        core_rd(32'h0000_1300); check(core_rdata == 32'h600D_0003, "gateway (DMA) write outside the window lands");
-        check(err_flags == 0, "gateway write raises no error");
+        core_rd(32'h0000_1300); check(core_rdata == 32'h1111_1111, "gateway write with no landing window dropped");
+        check(err_flags[1], "and flagged as illegal");
+        core_wr(32'h0000_1004, 32'h2, 4'hF);
+        // the core asks the gateway for 4 bytes at 0x300: that opens the landing window
+        core_wr((GW << 12) + 32'h100, 32'h0000_1300, 4'hF);
+        core_wr((GW << 12) + 32'h228, 32'd4, 4'hF);
+        send_pkt(GW, hdr(12'h304, 1, 0, 4'hF, 0), 32'hBAD0_0004, 1'b0);  // one word past it
+        send_pkt(GW, hdr(12'h300, 1, 0, 4'hF, 0), 32'h600D_0003, 1'b0);  // inside it
+        run(12);
+        core_rd(32'h0000_1300); check(core_rdata == 32'h600D_0003, "gateway (DMA) write inside the landing window lands");
+        core_rd(32'h0000_1304); check(core_rdata !== 32'hBAD0_0004, "a word past the window is dropped");
         core_rd(32'h0000_1014);
         check(core_rdata == {6'b0, ~BIST_ST, 6'b0, BIST_ST}, "BIST CSR: status and its complement");
         core_rd(32'h0000_1010); check(core_rdata == 0, "tile-kind CSR reads 0 on a core tile");

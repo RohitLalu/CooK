@@ -382,6 +382,55 @@ module tb_gw_ni;
             check(u_ni0.mem[(32'h200 >> 2) + 1] === 32'hC000_0001, "rewritten address: copy goes through");
             wr (0, GW + 32'h10C, 32'h2);
 
+            // ---- 4c. firm limits on where a copy may write ----
+            $display("[4c] landing window, length read-back, word-count guard");
+            // the gateway's tile address breaks (+0x40): tile 0 drops the words
+            for (i = 0; i < 16; i = i + 1) u_ni0.mem[(32'h340 >> 2) + i] = 32'h5AFE_0000 + i;
+            wr (0, GW + 32'h004, 32'h1F);  wr (0, T0 + 32'h004, 32'h1F);
+            wr (0, GW + 32'h100, T0 + 32'h300);
+            wr (0, DMA + 32'h18, 32'h40);
+            force u_gw.m_off[6] = 1'b1;
+            wr (0, DMA + 32'h28, 32'd32);
+            rdw(0, GW + 32'h10C);
+            for (i = 0; i < 400 && rd[1] == 0 && rd[4] == 0; i = i + 1) rdw(0, GW + 32'h10C);
+            release u_gw.m_off[6];
+            check(rd[4] == 1 && rd[1] == 0, "wrong tile address: copy rejected");
+            ok = 1;
+            for (i = 0; i < 16; i = i + 1) if (u_ni0.mem[(32'h340 >> 2) + i] !== 32'h5AFE_0000 + i) ok = 0;
+            check(ok, "nothing written outside the landing window");
+            check(err0[1] == 1'b1, "tile 0 flags the refused writes");
+            wr (0, GW + 32'h10C, 32'h10);  wr (0, GW + 32'h004, 32'h100);  wr (0, T0 + 32'h004, 32'h1F);
+            // the LENGTH value breaks on its way to the DMA: 32 -> 288 bytes
+            for (i = 0; i < 16; i = i + 1) u_ni0.mem[(32'h320 >> 2) + i] = 32'h5AFE_1000 + i;
+            wr (0, GW + 32'h100, T0 + 32'h300);
+            wr (0, DMA + 32'h18, 32'h40);
+            rdw(0, DMA + 32'h18);                      // the address write is done (same path)
+            force wdata[8] = 1'b1;
+            wr (0, DMA + 32'h28, 32'd32);
+            rdw(0, GW + 32'h10C);
+            for (i = 0; i < 800 && rd[1] == 0 && rd[4] == 0; i = i + 1) rdw(0, GW + 32'h10C);
+            release wdata[8];
+            check(u_dma.mm2s_len == 32'd288, "(the DMA really got 288 bytes)");
+            check(rd[4] == 1 && rd[1] == 0, "wrong LENGTH: copy rejected");
+            ok = 1;
+            for (i = 0; i < 16; i = i + 1) if (u_ni0.mem[(32'h320 >> 2) + i] !== 32'h5AFE_1000 + i) ok = 0;
+            check(ok, "no word sent beyond the requested length");
+            check(u_dma.mm2s_busy == 1'b0, "the DMA drained its long stream");
+            wr (0, GW + 32'h10C, 32'h10);  wr (0, GW + 32'h004, 32'h100);
+            // one of the two S2MM word counters breaks: the other still ends the stream
+            u_dma.mem[64 + 6] = 32'h5AFE_2000;
+            wr (0, GW + 32'h104, T0 + 32'h100);
+            wr (0, DMA + 32'h48, 32'h100);
+            wr (0, DMA + 32'h58, 32'd24);
+            force u_gw.s2_last_a = 1'b0;
+            wr (0, GW + 32'h108, 32'd6);
+            rdw(0, GW + 32'h10C);
+            for (i = 0; i < 400 && rd[3] == 0 && rd[5] == 0; i = i + 1) rdw(0, GW + 32'h10C);
+            release u_gw.s2_last_a;
+            check(rd[5] == 1 && rd[3] == 0, "counters disagree: copy rejected");
+            check(u_dma.mem[64 + 6] === 32'h5AFE_2000 && u_dma.s2mm_busy == 1'b0, "the stream still ended at 6 words");
+            wr (0, GW + 32'h10C, 32'h20);  wr (0, GW + 32'h004, 32'h100);
+
             // ---- 5. misprograms ----
             $display("[5] misprogrammed requests are refused");
             wr (0, GW + 32'h100, T1 + 32'h200);                // another tile's RAM

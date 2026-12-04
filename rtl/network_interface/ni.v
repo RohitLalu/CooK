@@ -107,9 +107,18 @@
 // REMOTE WRITE WINDOW (option b memory isolation)
 //   Another tile may write this tile's RAM only inside [WIN_LO, WIN_HI)
 //   (default 0x800..0xEFF, the mailbox the software lays out). The gateway
-//   (GW_ID) may write anywhere from 0x100 up, because DMA lands there.
-//   Anything else is dropped and sets the illegal-address flag. Remote CSR
-//   writes (clear errors, software status, core restart) stay allowed.
+//   (GW_ID) may write only inside the LANDING WINDOW below. Anything else is
+//   dropped and sets the illegal-address flag. Remote CSR writes (clear
+//   errors, software status, core restart) stay allowed.
+//
+// LANDING WINDOW (DMA into this tile)
+//   The NI watches its own core's writes to the gateway: MM2S_DST (gateway
+//   offset 0x100) gives the first address, the MM2S LENGTH (0x228) the size.
+//   From then until the gateway starts its copy check (a write to 0x020), the
+//   gateway may write this tile's RAM only in [first, first + size). So a
+//   gateway whose address pointer is broken cannot write anywhere the core
+//   did not ask for; its words are dropped and flagged, the copy check
+//   fails and the copy is rejected. No program change is needed.
 //
 // REMOTE READ WINDOW (RD_PROTECT = 1)
 //   By default any tile may read all of this tile's RAM (remote instruction
@@ -369,8 +378,15 @@ module ni #(
     wire net_req  = rx_have && !rx_is_resp;
     wire rx_from_gw = (GW_ID >= 0) && (rx_src == GW_ID);
     wire rx_in_win  = (rx_off >= WIN_LO) && (rx_off < WIN_HI);
-    wire b_wr     = net_req && rx_is_write && (rx_off >= CSR_LIMIT) && (rx_from_gw || rx_in_win);
-    wire b_wr_bad = net_req && rx_is_write && (rx_off >= CSR_LIMIT) && !(rx_from_gw || rx_in_win);
+    // landing window for the gateway (header), learned from the core's own requests
+    reg           lw_open, lw_mine;
+    reg  [OB-1:0] lw_lo;
+    reg  [OB:0]   lw_hi;
+    wire          lw_ok   = lw_open && (rx_off >= lw_lo) && ({1'b0, rx_off} < lw_hi);
+    wire          ok_from = rx_from_gw ? lw_ok : rx_in_win;
+    wire [31:0]   lw_rel  = mem_wdata - `NOC_BASE;     // address of the core's MM2S_DST
+    wire b_wr     = net_req && rx_is_write && (rx_off >= CSR_LIMIT) && ok_from;
+    wire b_wr_bad = net_req && rx_is_write && (rx_off >= CSR_LIMIT) && !ok_from;
     wire b_rd     = net_req && !rx_is_write && !rq_full && !rd_pend;
     // a remote read of RAM this requester is not allowed to see
     wire rd_denied = (RD_PROTECT != 0) && (rx_off >= CSR_LIMIT) && !(rx_from_gw || rx_in_win);
@@ -452,6 +468,10 @@ module ni #(
             ck_got       <= 1'b0;
             ck_sum       <= 32'b0;
             ck_seed      <= 32'd1;
+            lw_open      <= 1'b0;
+            lw_mine      <= 1'b0;
+            lw_lo        <= {OB{1'b0}};
+            lw_hi        <= {(OB+1){1'b0}};
         end else begin
             mem_ready <= 1'b0;      // single-cycle ack by default
             if (restart_cnt != 0) restart_cnt <= restart_cnt - 1'b1;
@@ -537,6 +557,7 @@ module ni #(
                     end else if (rx_from_gw && rx_off == CSR_CK_SD) begin
                         ck_seed <= rx_data;
                     end else if (rx_from_gw && rx_off == CSR_CK_GO) begin
+                        lw_open <= 1'b0;                         // the copy is over
                         ck_addr <= rx_data[OB-1:2];
                         ck_left <= rx_data[16 +: AW+1];
                         ck_got  <= 1'b0;
@@ -621,6 +642,17 @@ module ni #(
 
                 C_REQ: begin
                     // the TX engine takes the request this cycle (see tx_take_req)
+                    if (tx_take_req && (|mem_wstrb) && (GW_ID >= 0) && (ad_tile == GW_ID)) begin
+                        // landing window: what this core asks the gateway to bring here
+                        if (ad_off == 'h100) begin
+                            lw_lo   <= lw_rel[OB-1:0];
+                            lw_mine <= (lw_rel[31:OB] == MY_ID);
+                            lw_open <= 1'b0;
+                        end else if (ad_off == 'h228) begin
+                            lw_hi   <= (|mem_wdata[31:OB+1]) ? {(OB+1){1'b0}} : {1'b0, lw_lo} + mem_wdata[OB:0];
+                            lw_open <= lw_mine;
+                        end
+                    end
                     if (tx_take_req) begin
                         if (|mem_wstrb) begin
                             // posted write: ack the core as soon as it is queued
