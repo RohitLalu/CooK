@@ -1,0 +1,15 @@
+Time resolution is 1 ps
+      programs finished after 9636 cycles
+PASS: all three cores completed (no hang)
+PASS: no core reported an error
+PASS: each core ran 150 checks (gateway: 2, cores: 74 each)
+PASS: status CSRs read 0x600D0096 (board pass LEDs)
+PASS: gateway status CSR untouched
+PASS: no core trapped
+PASS: no NI or gateway error flags
+PASS: no router error flags
+PASS: no router dropped anything
+PASS: start-up BIST: every tile available
+PASS: no gateway DMA-control flags
+ALL TESTS PASSED (11 checks)
+$finish called at time : 96605 ns : File "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_gw_alltoall.v" Line 127

@@ -1,0 +1,79 @@
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.ip_user_files/bd/cook_gw_sim/ip/cook_gw_sim_bram_0/sim/cook_gw_sim_bram_0.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module cook_gw_sim_bram_0
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.ip_user_files/bd/cook_gw_sim/sim/cook_gw_sim.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module cook_gw_sim
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.gen/sources_1/bd/cook_gw_sim/hdl/cook_gw_sim_wrapper.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module cook_gw_sim_wrapper
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.ip_user_files/bd/cook_gw/sim/cook_gw.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module cook_gw
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/network_interface/address_decoder.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module address_decoder
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/bist_node.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module bist_node
+WARNING: [VRFC 10-3380] identifier 'rt_fail' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/bist_node.v:201]
+WARNING: [VRFC 10-3380] identifier 'rt_fail' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/bist_node.v:217]
+WARNING: [VRFC 10-3380] identifier 'rt_fail' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/bist_node.v:218]
+WARNING: [VRFC 10-3380] identifier 'rtr' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/bist_node.v:258]
+WARNING: [VRFC 10-3380] identifier 'rtr' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/bist_node.v:259]
+WARNING: [VRFC 10-3380] identifier 'rtr' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/bist_node.v:260]
+WARNING: [VRFC 10-3380] identifier 'rtr' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/bist_node.v:261]
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.gen/sources_1/bd/cook_gw/hdl/cook_gw_wrapper.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module cook_gw_wrapper
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/end_buff.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module end_buff
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/dma_ddr/gw_ni.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module gw_ni
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/link_buffer.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module link_buffer
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/integrated/mesh/mesh_top.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module mesh_top
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/network_interface/ni.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module ni
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/integrated/mesh/noc_mesh.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module noc_mesh
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/router/noc_router.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module noc_router
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/core/picorv32.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module picorv32
+INFO: [VRFC 10-311] analyzing module picorv32_regs
+INFO: [VRFC 10-311] analyzing module picorv32_pcpi_mul
+INFO: [VRFC 10-311] analyzing module picorv32_pcpi_fast_mul
+INFO: [VRFC 10-311] analyzing module picorv32_pcpi_div
+INFO: [VRFC 10-311] analyzing module picorv32_axi
+INFO: [VRFC 10-311] analyzing module picorv32_axi_adapter
+INFO: [VRFC 10-311] analyzing module picorv32_wb
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/board/reset_sync.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module reset_sync
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/board/seven_seg.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module seven_seg
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/board/status_panel.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module status_panel
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/board/nexys4ddr/nexys4ddr_top.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module nexys4ddr_top
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/integrated/mesh/tb_mesh_top.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_mesh_top
+WARNING: [VRFC 10-3380] identifier 'a2a_mark' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/integrated/mesh/tb_mesh_top.v:125]
+WARNING: [VRFC 10-3380] identifier 'a2a_err' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/integrated/mesh/tb_mesh_top.v:126]
+WARNING: [VRFC 10-3380] identifier 'a2a_chk' is used before its declaration [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/rtl/integrated/mesh/tb_mesh_top.v:127]
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_link_buffer.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_link_buffer
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_bist.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_bist
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_m3.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_m3
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_ni.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_ni
+WARNING: [VRFC 10-2938] 'core_trap' is already implicitly declared on line 57 [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_ni.v:59]
+WARNING: [VRFC 10-2938] 'core_restart' is already implicitly declared on line 57 [C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_ni.v:60]
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_status_panel.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_status_panel
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_board.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_board
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_address_decoder.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_address_decoder
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_gw_ni.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_gw_ni
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/axi_dma_model.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module axi_dma_model
+INFO: [VRFC 10-2263] Analyzing Verilog file "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_gw_dma_ip.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module tb_gw_dma_ip

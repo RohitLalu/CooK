@@ -6,4 +6,26 @@ Using 2 slave threads.
 Starting static elaboration
 Pass Through NonSizing Optimizer
 Completed static elaboration
-INFO: [XSIM 43-4323] No Change in HDL. Linking previously generated obj files to create kernel
+Starting simulation data flow analysis
+Completed simulation data flow analysis
+Time Resolution for simulation is 1ps
+Compiling module xil_defaultlib.noc_router(PORT_EXISTS=5'b10110)
+Compiling module xil_defaultlib.bist_node(PORT_EXISTS=5'b10110)
+Compiling module xil_defaultlib.end_buff
+Compiling module xil_defaultlib.link_buffer_default
+Compiling module xil_defaultlib.noc_router(MY_X=1,PORT_EXISTS=5'...
+Compiling module xil_defaultlib.bist_node(PORT_EXISTS=5'b11010,M...
+Compiling module xil_defaultlib.noc_router(MY_Y=1,PORT_EXISTS=5'...
+Compiling module xil_defaultlib.bist_node(PORT_EXISTS=5'b10101,M...
+Compiling module xil_defaultlib.noc_router(MY_X=1,MY_Y=1,PORT_EX...
+Compiling module xil_defaultlib.bist_node(PORT_EXISTS=5'b11001,M...
+Compiling module xil_defaultlib.noc_mesh_default
+Compiling module xil_defaultlib.address_decoder_default
+Compiling module xil_defaultlib.ni(GW_ID=3)
+Compiling module xil_defaultlib.ni(MY_ID=1,GW_ID=3)
+Compiling module xil_defaultlib.ni(MY_ID=2,GW_ID=3)
+Compiling module xil_defaultlib.gw_ni(LEASE_CYCLES=400)
+Compiling module xil_defaultlib.axi_dma_model
+Compiling module xil_defaultlib.tb_gw_ni
+Compiling module xil_defaultlib.glbl
+Built simulation snapshot tb_gw_ni_behav

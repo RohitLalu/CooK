@@ -1,5 +1,5 @@
 # compile verilog/system verilog design source files
-sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../../rtl/include" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
+sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_sc_0/bd_0/ip/ip_4/sim/bd_63bc_arsw_0.sv" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_sc_0/bd_0/ip/ip_5/sim/bd_63bc_rsw_0.sv" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_sc_0/bd_0/ip/ip_6/sim/bd_63bc_awsw_0.sv" \
@@ -26,13 +26,13 @@ sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_sc_0/bd_0/ip/ip_27/sim/bd_63bc_m00bn_0.sv" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_sc_0/bd_0/ip/ip_28/sim/bd_63bc_m00e_0.sv" \
 
-verilog xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../../rtl/include" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
+verilog xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_sc_0/bd_0/sim/bd_63bc.v" \
 
-sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../../rtl/include" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
+sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_sc_0/sim/cook_gw_sc_0.sv" \
 
-verilog xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../../rtl/include" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
+verilog xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_mig_0/cook_gw_mig_0/user_design/rtl/axi/mig_7series_v4_2_axi_ctrl_addr_decode.v" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_mig_0/cook_gw_mig_0/user_design/rtl/axi/mig_7series_v4_2_axi_ctrl_read.v" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_mig_0/cook_gw_mig_0/user_design/rtl/axi/mig_7series_v4_2_axi_ctrl_reg.v" \
@@ -134,7 +134,7 @@ verilog xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignT
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_mig_0/cook_gw_mig_0/user_design/rtl/cook_gw_mig_0_mig_sim.v" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw/ip/cook_gw_mig_0/cook_gw_mig_0/user_design/rtl/cook_gw_mig_0.v" \
 
-sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../../rtl/include" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
+sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw_sim/ip/cook_gw_sim_sc_0/bd_0/ip/ip_2/sim/bd_eb7c_arsw_0.sv" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw_sim/ip/cook_gw_sim_sc_0/bd_0/ip/ip_3/sim/bd_eb7c_rsw_0.sv" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw_sim/ip/cook_gw_sim_sc_0/bd_0/ip/ip_4/sim/bd_eb7c_awsw_0.sv" \
@@ -161,32 +161,32 @@ sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/
 "../../../../cook_vivado.ip_user_files/bd/cook_gw_sim/ip/cook_gw_sim_sc_0/bd_0/ip/ip_25/sim/bd_eb7c_m00bn_0.sv" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw_sim/ip/cook_gw_sim_sc_0/bd_0/ip/ip_26/sim/bd_eb7c_m00e_0.sv" \
 
-verilog xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../../rtl/include" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
+verilog xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw_sim/ip/cook_gw_sim_sc_0/bd_0/sim/bd_eb7c.v" \
 
-sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../../rtl/include" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
+sv xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw_sim/ip/cook_gw_sim_sc_0/sim/cook_gw_sim_sc_0.sv" \
 
-verilog xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../../rtl/include" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
+verilog xil_defaultlib  -i "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/rsb/busdef" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/ipshared/ec67/hdl" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/f0b6/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/00fe/hdl/verilog" --include "../../../../cook_vivado.gen/sources_1/bd/cook_gw/ipshared/ec67/hdl" --include "../../../../../rtl/include" --include "E:/AMDDesignTools/2025.2/Vivado/data/xilinx_vip/include" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw_sim/ip/cook_gw_sim_bram_0/sim/cook_gw_sim_bram_0.v" \
-"../../../../../rtl/router/noc_router.v" \
-"../../../../../rtl/router/link_buffer.v" \
-"../../../../../rtl/router/bist_node.v" \
-"../../../../../rtl/router/end_buff.v" \
-"../../../../../rtl/network_interface/address_decoder.v" \
-"../../../../../rtl/network_interface/ni.v" \
-"../../../../../rtl/core/picorv32.v" \
-"../../../../../rtl/integrated/mesh/noc_mesh.v" \
-"../../../../../rtl/integrated/mesh/mesh_top.v" \
-"../../../../../rtl/board/reset_sync.v" \
-"../../../../../rtl/board/status_panel.v" \
-"../../../../../rtl/board/seven_seg.v" \
-"../../../../../rtl/board/nexys4ddr/nexys4ddr_top.v" \
-"../../../../../rtl/dma_ddr/gw_ni.v" \
-"../../../../cook_vivado.ip_user_files/bd/cook_gw/sim/cook_gw.v" \
-"../../../../cook_vivado.gen/sources_1/bd/cook_gw/hdl/cook_gw_wrapper.v" \
 "../../../../cook_vivado.ip_user_files/bd/cook_gw_sim/sim/cook_gw_sim.v" \
 "../../../../cook_vivado.gen/sources_1/bd/cook_gw_sim/hdl/cook_gw_sim_wrapper.v" \
+"../../../../cook_vivado.ip_user_files/bd/cook_gw/sim/cook_gw.v" \
+"../../../../../rtl/network_interface/address_decoder.v" \
+"../../../../../rtl/router/bist_node.v" \
+"../../../../cook_vivado.gen/sources_1/bd/cook_gw/hdl/cook_gw_wrapper.v" \
+"../../../../../rtl/router/end_buff.v" \
+"../../../../../rtl/dma_ddr/gw_ni.v" \
+"../../../../../rtl/router/link_buffer.v" \
+"../../../../../rtl/integrated/mesh/mesh_top.v" \
+"../../../../../rtl/network_interface/ni.v" \
+"../../../../../rtl/integrated/mesh/noc_mesh.v" \
+"../../../../../rtl/router/noc_router.v" \
+"../../../../../rtl/core/picorv32.v" \
+"../../../../../rtl/board/reset_sync.v" \
+"../../../../../rtl/board/seven_seg.v" \
+"../../../../../rtl/board/status_panel.v" \
+"../../../../../rtl/board/nexys4ddr/nexys4ddr_top.v" \
 "../../../../../rtl/integrated/mesh/tb_mesh_top.v" \
 "../../../../../tb/tb_link_buffer.v" \
 "../../../../../tb/tb_bist.v" \

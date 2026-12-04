@@ -1,0 +1,62 @@
+#-----------------------------------------------------------
+# xsim v2025.2 (64-bit)
+# SW Build 6299465 on Fri Nov 14 19:35:11 GMT 2025
+# IP Build 6300035 on Fri Nov 14 10:48:45 MST 2025
+# SharedData Build 6298862 on Thu Nov 13 04:50:51 MST 2025
+# Start of session at: Fri Dec  4 12:57:30 2026
+# Process ID         : 21340
+# Current directory  : C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.sim/sim_1/behav/xsim
+# Command line       : xsim.exe -log simulate_runall.log -mode tcl -source {xsim.dir/tb_gw_dma_ip_behav/xsim_script.tcl}
+# Log file           : C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.sim/sim_1/behav/xsim/simulate_runall.log
+# Journal file       : C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.sim/sim_1/behav/xsim\xsim.jou
+# Running On         : LAPTOP-0O737P11
+# Platform           : Windows Server 2016 or Windows 10
+# Operating System   : 26300
+# Processor Detail   : 13th Gen Intel(R) Core(TM) i7-13620H
+# CPU Frequency      : 2918 MHz
+# CPU Physical cores : 10
+# CPU Logical cores  : 16
+# Host memory        : 16858 MB
+# Swap memory        : 17179 MB
+# Total Virtual      : 34038 MB
+# Available Virtual  : 18328 MB
+#-----------------------------------------------------------
+source xsim.dir/tb_gw_dma_ip_behav/xsim_script.tcl
+# xsim {tb_gw_dma_ip_behav} -autoloadwcfg -runall
+Time resolution is 1 ps
+run -all
+Block Memory Generator module tb_gw_dma_ip.u_bd.cook_gw_sim_i.bram.inst.native_mem_mapped_module.blk_mem_gen_v8_4_12_inst is using a behavioral model for simulation which will not precisely model memory collision behavior.
+Info: [XPM_MEMORY 20-1] MEMORY_PRIMITIVE (0) instructs Vivado Synthesis to choose the memory primitive type. Depending on their values, other XPM_MEMORY parameters may preclude the choice of certain memory primitive types. Review XPM_MEMORY documentation and parameter values to understand any limitations, or set MEMORY_PRIMITIVE to a different value. tb_gw_dma_ip.u_bd.cook_gw_sim_i.dma.U0.I_PRMRY_DATAMOVER.gen_s2mm_full.I_S2MM_FULL_WRAPPER.gen_enable_indet_btt_sf.I_INDET_BTT.I_XD_FIFO.non_blk_mem.I_SYNC_FIFOGEN_FIFO.xpm_fifo_base_inst.gen_sdpram.xpm_memory_base_inst.config_drc
+Time: 1 ps  Iteration: 0  Process: /tb_gw_dma_ip/u_bd/cook_gw_sim_i/dma/U0/I_PRMRY_DATAMOVER/gen_s2mm_full/I_S2MM_FULL_WRAPPER/gen_enable_indet_btt_sf/I_INDET_BTT/I_XD_FIFO/non_blk_mem/I_SYNC_FIFOGEN_FIFO/xpm_fifo_base_inst/gen_sdpram.xpm_memory_base_inst/Initial310_166  Scope: tb_gw_dma_ip.u_bd.cook_gw_sim_i.dma.U0.I_PRMRY_DATAMOVER.gen_s2mm_full.I_S2MM_FULL_WRAPPER.gen_enable_indet_btt_sf.I_INDET_BTT.I_XD_FIFO.non_blk_mem.I_SYNC_FIFOGEN_FIFO.xpm_fifo_base_inst.gen_sdpram.xpm_memory_base_inst.config_drc  File: E:\AMDDesignTools\2025.2\Vivado/data/ip/xpm/xpm_memory/hdl/xpm_memory.sv Line: 522
+[0] start-up BIST, DMA lock
+  ok   every tile available after BIST
+  ok   tile 0 claims the DMA lock
+[1] gateway + axi_dma registers
+  ok   gateway tile ID reads 3
+  ok   MM2S_DMASR halted after reset
+  ok   S2MM_DMASR halted after reset
+  ok   S2MM_DA write/read-back
+[2] S2MM: tile 0 RAM -> memory
+  ok   S2MM idle after transfer
+  ok   S2MM no DMA error bits
+  ok   S2MM_LENGTH reports 64 bytes received
+  ok   s2mm_introut asserted
+  ok   S2MM IOC cleared by W1C
+  ok   s2mm_introut cleared by W1C
+[3] MM2S: memory -> tile 0 RAM
+  ok   MM2S no DMA error bits
+  ok   mm2s_introut asserted
+  ok   gateway sent 16 words
+  ok   rip tile0 0x200 -> memory -> tile0 0x300 matches
+  ok   no DMA request was refused
+[4] error state
+  ok   no NI / gateway error flags
+  ok   no router error flags
+  ok   no router dropped anything
+  ok   no output declared dead
+  ok   no gateway rejected / lease / DMA-error flag
+
+PASS: tb_gw_dma_ip
+$finish called at time : 31391 ns : File "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_gw_dma_ip.v" Line 241
+exit
+INFO: [Common 17-206] Exiting xsim at Fri Dec  4 12:57:33 2026...
