@@ -30,7 +30,10 @@
 //                    [4] mm2s rejected (sticky)  [5] s2mm rejected (sticky)
 //                    Write 1 to clear bits 1, 3, 4, 5. "Done" means checked
 //                    and right; "rejected" means the copy check failed, see
-//                    COPY CHECK below.
+//                    COPY CHECK below, or the go write (LENGTH, S2MM_CNT)
+//                    was refused (not for reason 7, busy). A go write clears
+//                    its direction's done bit, so a lost clear cannot leave
+//                    an old done standing for a new copy.
 //   0x110  MM2S_CNT  (ro) words sent since MM2S_DST was written
 //   0x01C  this tile's router flags (ro), same format as ni.v
 //   0x11C  MM2S_SUM  (ro) sum of the words taken from the DMA since MM2S_DST
@@ -117,6 +120,14 @@
 //   back the same way; LENGTH starts the transfer, so a difference there
 //   makes the copy rejected at its end instead.
 //
+// FRESH SETUP
+//   Tile writes are posted, so a setup write lost on the way (a router drops
+//   a flit with bad check bits) leaves the old value in place, and the
+//   read-back above agrees with it. So each copy needs its own writes: the
+//   LENGTH write is refused with reason 11 unless MM2S_SA (for MM2S), or
+//   S2MM_DA and S2MM_SRC (for S2MM), were written since the last LENGTH of
+//   that direction was accepted or the lock last changed hands.
+//
 // WORD-COUNT GUARD
 //   A second, separate counter per direction limits a copy to the length the
 //   requester asked for, whatever the main counter or the DMA does:
@@ -142,6 +153,7 @@
 //            5 S2MM count/length  6 register not writable  7 busy
 //            8 tile not available / BIST not done  9 MM2S destination not armed
 //            10 DDR address read back from the DMA differs
+//            11 setup not written for this copy (FRESH SETUP)
 //
 // DDR ZONES (parameters RG_*), default for the 128 MB DDR2:
 //     Z0 0x0000_0000 40 MB tile 0     B0 0x0280_0000 4 MB tiles 0, 2
@@ -277,7 +289,8 @@ module gw_ni #(
                      D_S2MM_CR = 8'h30, D_S2MM_SR = 8'h34, D_S2MM_DA = 8'h48, D_S2MM_LEN = 8'h58;
     // reject reasons
     localparam [3:0] R_LOCK = 4'd1, R_ZONE = 4'd2, R_TILE = 4'd3, R_ALIGN = 4'd4, R_COUNT = 4'd5,
-                     R_REG = 4'd6, R_BUSY = 4'd7, R_UNAVAIL = 4'd8, R_NOARM = 4'd9, R_ADDR = 4'd10;
+                     R_REG = 4'd6, R_BUSY = 4'd7, R_UNAVAIL = 4'd8, R_NOARM = 4'd9, R_ADDR = 4'd10,
+                     R_STALE = 4'd11;
     localparam integer LW = $clog2(LEASE_CYCLES + 1);
     localparam integer NT = `NOC_NUM_TILES;
     localparam [OB-1:0] DMA_BASE     = 'h200;
@@ -373,6 +386,7 @@ module gw_ni #(
     reg          s2_len_ok;      // S2MM LENGTH accepted, waiting for / running S2MM_CNT
     reg [15:0]   s2_len_w;       // that length in words
     reg [31:0]   sh_mm2s_sa, sh_s2mm_da;   // shadows of the DMA address registers
+    reg          sa_new, da_new, src_new;  // written since the last copy started (FRESH SETUP)
 
     // BIST collection
     localparam [2:0] BC_WAIT = 3'd0, BC_SEL = 3'd1, BC_REQ = 3'd2, BC_RSP = 3'd3,
@@ -580,6 +594,7 @@ module gw_ni #(
     wire [3:0] mm_code = !avail_r[lk_owner]                     ? R_UNAVAIL :
                          (len_bad || sh_mm2s_sa[1:0] != 2'b00)  ? R_ALIGN :
                          !mm2s_armed                            ? R_NOARM :
+                         !sa_new                                ? R_STALE :
                          addr_bad_mm                            ? R_ADDR :
                          mm2s_go                                ? R_BUSY :
                          mm_tile_bad                            ? R_TILE :
@@ -587,6 +602,7 @@ module gw_ni #(
     wire [3:0] s2_code = !avail_r[lk_owner]                     ? R_UNAVAIL :
                          (len_bad || sh_s2mm_da[1:0] != 2'b00)  ? R_ALIGN :
                          (s2_busy || s2_len_ok)                 ? R_BUSY :
+                         !(da_new && src_new)                   ? R_STALE :
                          addr_bad_s2                            ? R_ADDR :
                          s2_tile_bad                            ? R_TILE :
                          !zone_ok(lk_owner, sh_s2mm_da, rx_data) ? R_ZONE : 4'd0;
@@ -627,6 +643,7 @@ module gw_ni #(
 
     task lock_handoff;   // give the lock to the next queued tile, or free it
         begin
+            sa_new <= 1'b0;  da_new <= 1'b0;  src_new <= 1'b0;   // no setup carries over
             if (nx_v) begin
                 lk_owner   <= nx;
                 lk_req[nx] <= 1'b0;
@@ -699,6 +716,7 @@ module gw_ni #(
             lk_held <= 1'b0;  lk_owner <= {IW{1'b0}};  lk_req <= {NT{1'b0}};  lease_cnt <= {LW{1'b0}};
             mm2s_go <= 1'b0;  s2_len_ok <= 1'b0;  s2_len_w <= 16'b0;
             sh_mm2s_sa <= 32'b0;  sh_s2mm_da <= 32'b0;
+            sa_new <= 1'b0;  da_new <= 1'b0;  src_new <= 1'b0;
             bc_state <= BC_WAIT;  bc_idx <= {(IW+1){1'b0}};  bc_tag <= {TW{1'b0}};
             bc_to <= {TOW{1'b0}};  bc_retry <= {RW{1'b0}};
             avail_r <= {NT{1'b0}};  ready_r <= 1'b0;
@@ -853,10 +871,14 @@ module gw_ni #(
                                 // below see a finished address read-back
                             end else if (!rel_ok)
                                 reject(R_REG);
-                            else if (rel == D_MM2S_LEN && mm_code != 4'd0)
+                            else if (rel == D_MM2S_LEN && mm_code != 4'd0) begin
                                 reject(mm_code);
-                            else if (rel == D_S2MM_LEN && s2_code != 4'd0)
+                                // a refused go shows in STATUS, so a stale done cannot pass for it
+                                if (mm_code != R_BUSY) begin mm2s_done <= 1'b0;  mm2s_rej <= 1'b1; end
+                            end else if (rel == D_S2MM_LEN && s2_code != 4'd0) begin
                                 reject(s2_code);
+                                if (s2_code != R_BUSY) begin s2_done <= 1'b0;  s2_rej <= 1'b1; end
+                            end
                             else if ((rel == D_MM2S_CR || rel == D_S2MM_CR) && moving)
                                 reject(R_BUSY);
                             else begin
@@ -867,12 +889,16 @@ module gw_ni #(
                                 m_axil_wstrb   <= rx_wstrb;
                                 m_axil_wvalid  <= 1'b1;
                                 ax_state       <= AX_W;
-                                if (rel == D_MM2S_SA)  sh_mm2s_sa <= rx_data;
-                                if (rel == D_S2MM_DA)  sh_s2mm_da <= rx_data;
+                                if (rel == D_MM2S_SA)  begin sh_mm2s_sa <= rx_data;  sa_new <= 1'b1; end
+                                if (rel == D_S2MM_DA)  begin sh_s2mm_da <= rx_data;  da_new <= 1'b1; end
+                                if (rel == D_MM2S_LEN) sa_new <= 1'b0;
+                                if (rel == D_S2MM_LEN) begin da_new <= 1'b0;  src_new <= 1'b0; end
                                 ax_chk <= (rel == D_MM2S_SA) || (rel == D_S2MM_DA) ||
                                           (rel == D_MM2S_LEN) || (rel == D_S2MM_LEN);
                                 if (rel == D_MM2S_LEN) begin
                                     mm2s_go     <= 1'b1;
+                                    mm2s_done   <= 1'b0;
+                                    mm2s_rej    <= 1'b0;
                                     sh_mm2s_len <= rx_data;
                                     mm2s_exp    <= rx_data[17:2];
                                     mm2s_n2     <= 16'b0;
@@ -881,6 +907,8 @@ module gw_ni #(
                                 if (rel == D_S2MM_LEN) begin
                                     sh_s2mm_len <= rx_data;
                                     len_bad_s2  <= 1'b0;
+                                    s2_done     <= 1'b0;
+                                    s2_rej      <= 1'b0;
                                 end
                                 if (rel == D_S2MM_LEN) begin
                                     s2_len_ok <= 1'b1;
@@ -907,14 +935,16 @@ module gw_ni #(
                             if (s2_busy) reject(R_BUSY);
                             else begin
                                 s2_ptr  <= rx_data;
+                                src_new <= 1'b1;
                                 rx_have <= 1'b0;
                             end
                         end else if (rx_off == G_S2MM_CNT) begin
                             if (s2_busy)
                                 reject(R_BUSY);
-                            else if (!s2_len_ok || rx_data[15:0] == 16'b0 || rx_data[15:0] != s2_len_w)
+                            else if (!s2_len_ok || rx_data[15:0] == 16'b0 || rx_data[15:0] != s2_len_w) begin
                                 reject(R_COUNT);
-                            else begin
+                                s2_done <= 1'b0;  s2_rej <= 1'b1;
+                            end else begin
                                 s2_rem    <= rx_data[15:0];
                                 s2_busy   <= 1'b1;
                                 s2_done   <= 1'b0;

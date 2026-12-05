@@ -100,8 +100,15 @@ module noc_mesh #(
     wire [NT*5-1:0]    rr_out_valid, rr_out_ready, rr_out_room;
     wire [NT*5*FW-1:0] rr_out_flit;
     wire [NT-1:0]      node_done;
+    wire [NT-1:0]      rt_ready;      // router route tables built for the current mask
     wire [NT*`NOC_LINKS_W-1:0] dead_links;
-    assign bist_done = &node_done;
+    // done once BIST has ended and every router has its route table; stays done
+    // when a table is later rebuilt (a link marked dead at run time)
+    reg bist_done_r;
+    always @(posedge clk or negedge rst_n)
+        if (!rst_n)                        bist_done_r <= 1'b0;
+        else if (&node_done && &rt_ready)  bist_done_r <= 1'b1;
+    assign bist_done = bist_done_r;
 
     // link-facing side of each bist_node (what the links and NIs see)
     wire [NT*5-1:0]    r_in_valid,  r_in_ready;
@@ -154,6 +161,7 @@ module noc_mesh #(
                     // self-test must see the router as it is, not a debug setting
                     .port_disable((node_done[ID] ? port_disable[ID*5 +: 5] : 5'b0) | bist_dis | sw_dis),
                     .dead_links(dead_links[ID*`NOC_LINKS_W +: `NOC_LINKS_W] | sw_dead),
+                    .route_ready(rt_ready[ID]),
                     .err_clear(err_clear),
                     .in_err   (rt_in_err  [ID*5*`NOC_E_W +: 5*`NOC_E_W]),
                     .out_dead (rt_out_dead[ID*5 +: 5]),

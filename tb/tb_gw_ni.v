@@ -457,6 +457,15 @@ module tb_gw_ni;
             wr (0, GW + 32'h10C, 32'h2);
             wr (0, DMA + 32'h28, 32'd32);                      // destination no longer armed
             expect_reject(0, 4'd9, "MM2S go with no armed destination: reason 9");
+            // a lost setup write leaves the old value: each copy needs its own writes
+            wr (0, GW + 32'h100, T0 + 32'h200);                // destination armed, MM2S_SA not rewritten
+            wr (0, DMA + 32'h28, 32'd32);
+            expect_reject(0, 4'd11, "MM2S go without a fresh MM2S_SA: reason 11");
+            rdw(0, GW + 32'h10C);  check(rd[4] && !rd[1], "refused go shows as rejected, no stale done");
+            wr (0, GW + 32'h10C, 32'h10);
+            wr (0, DMA + 32'h48, 32'h0000_0100);               // S2MM_DA, but no S2MM_SRC
+            wr (0, DMA + 32'h58, 32'd24);
+            expect_reject(0, 4'd11, "S2MM go without a fresh S2MM_SRC: reason 11");
             wr (0, DMA + 32'h1C, 32'h0);                       // MM2S_SA_MSB: not direct-mode 32-bit
             expect_reject(0, 4'd6, "register outside the allow-list: reason 6");
             check(err3 == 5'b0, "refusals do not raise NI error flags");

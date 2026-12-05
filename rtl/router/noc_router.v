@@ -12,17 +12,31 @@
 //   X-Y forbids every Y-to-X turn, so the channel dependency graph is acyclic
 //   and the mesh is deadlock-free without virtual channels.
 //
-// ROUTING AROUND DEAD LINKS (2x2 mesh only)
+// ROUTING AROUND DEAD LINKS (any N x M mesh): up*/down* tables
 //   dead_links is the start-up BIST's dead-link mask (bist_node.v), the same
-//   in every router. All zero: plain X-Y. Otherwise, on the 2x2 mesh, whose
-//   four links form a ring 0-1-3-2-0, a packet goes the way round the ring
-//   that crosses no dead link (and is dropped as E_ROUTE when neither way is
-//   clean: the destination is cut off). Still deadlock-free: a dead link is
-//   disabled at both ends and no route crosses it, so neither ring direction
-//   can close a cycle, and a route never turns back on itself.
-//   shortcut: larger meshes ignore dead_links and keep X-Y (a dead link there
-//   cuts off whatever X-Y sends across it); upgrade to up*/down* tables
-//   computed from the mask to cover them.
+//   in every router once the gossip ends (sw_dead adds links at run time).
+//   All zero: plain X-Y. Otherwise each router builds its own table from its
+//   own copy of the mask, with no help from the others:
+//     1. every part of the mesh that is still connected gets a root (its
+//        lowest tile id) and every tile its hop count from that root; the
+//        order (hops, id) makes each live link "up" (towards the lower end)
+//        or "down"
+//     2. for each destination, hop counts over down links only, and over
+//        "up links first, then down links"; the next hop is a down link while
+//        a down-only path exists, else an up link
+//   A packet therefore never turns from a down link to an up link, so the
+//   channel dependency graph has no cycle and the mesh stays deadlock-free
+//   without virtual channels. Paths can be longer than the shortest.
+//   A destination in another part of the mesh (cut off) has no route: its
+//   HEADs are dropped as E_ROUTE. All tiles are relaxed in parallel, so a
+//   table takes about NT * (2 * mesh diameter) cycles after a mask change.
+//   Meanwhile route_ready is low, new HEADs wait in the link buffers and the
+//   watchdogs pause (every router rebuilds on the same cycles from the same
+//   mask); noc_mesh holds bist_done until every router is ready, so no
+//   traffic starts on an unfinished table.
+//   shortcut: packets already holding a route when a link is marked dead at
+//   run time finish on their old route, and no deadlock analysis covers that
+//   switch-over; drain the mesh first if that matters.
 //
 // WORMHOLE OWNERSHIP (fixes the earlier interleaving bug)
 //   Each input that has forwarded a HEAD holds a route (r_act/r_dst). An
@@ -39,9 +53,8 @@
 //   for a maximum-length packet downstream). See link_buffer.v for why this
 //   makes a stalled locked output a definite fault rather than congestion.
 //
-// FAULT HANDLING (no adaptive rerouting at run time: X-Y has one path, and
-// detours would break the deadlock argument above; routing around faults
-// found at start-up is the dead-link mask's job, above)
+// FAULT HANDLING (no adaptive rerouting per packet: routing around dead
+// links is the table's job, above)
 //   Same-cycle checks on every input:
 //     * check bits fail on an idle input        -> drop flit          (E_CHK)
 //     * BODY/TAIL with no route held (orphan)    -> drop flit          (E_ORPHAN)
@@ -107,6 +120,7 @@ module noc_router #(
 
     input  wire [4:0]               port_disable,
     input  wire [`NOC_LINKS_W-1:0]  dead_links,     // tie to 0 for plain X-Y
+    output wire                     route_ready,    // route table built for dead_links
     input  wire                     err_clear,
     output wire [5*`NOC_E_W-1:0]    in_err,
     output wire [4:0]               out_dead,
@@ -140,53 +154,147 @@ module noc_router #(
         end
     endgenerate
 
-    // ring 0-1-3-2-0 of the 2x2 mesh: position of (x, y), and the way out of
-    // each position clockwise (towards position + 1) and anticlockwise
-    localparam RING = (`NOC_MESH_X == 2) && (`NOC_MESH_Y == 2);
-    function integer ring_pos;
-        input integer x, y;
-        begin
-            ring_pos = (y == 0) ? x : 3 - x;
-        end
-    endfunction
-    localparam integer MY_POS = ring_pos(MY_X, MY_Y);
     localparam [IW-1:0] MY_TILE = MY_Y*`NOC_MESH_X + MY_X;
-    localparam [2:0] CW  = (MY_POS == 0) ? E : (MY_POS == 1) ? S : (MY_POS == 2) ? W : N;
-    localparam [2:0] CCW = (MY_POS == 0) ? S : (MY_POS == 1) ? W : (MY_POS == 2) ? N : E;
 
-    // ring link k joins positions k and k+1
-    wire [3:0] ring_dead;
-    generate
-        if (RING) begin : g_ring
-            assign ring_dead = {dead_links[1], dead_links[4], dead_links[3], dead_links[0]};
-        end else begin : g_noring
-            assign ring_dead = 4'b0;
-        end
-    endgenerate
-
-    // X-Y on absolute coordinates, or round the ring when links are dead.
+    // X-Y on absolute coordinates
     function [2:0] route_of;
         input [XW-1:0] dx;
         input [YW-1:0] dy;
-        input [3:0]    rdead;
-        integer i, n_cw, n_ccw;
-        reg cw_ok, ccw_ok;
         begin
-            n_cw  = (ring_pos(dx, dy) - MY_POS + 4) % 4;   // links crossed clockwise
-            n_ccw = (4 - n_cw) % 4;
-            cw_ok = 1'b1; ccw_ok = 1'b1;
-            for (i = 0; i < 4; i = i + 1) begin
-                if (i < n_cw  && rdead[(MY_POS + i) % 4])     cw_ok  = 1'b0;
-                if (i < n_ccw && rdead[(MY_POS + 3 - i) % 4]) ccw_ok = 1'b0;
-            end
             if (dx == MY_X && dy == MY_Y) route_of = L;
-            else if (rdead != 4'b0)       route_of = (cw_ok || !ccw_ok) ? CW : CCW;
             else if (dx < MY_X)           route_of = W;
             else if (dx > MY_X)           route_of = E;
             else if (dy < MY_Y)           route_of = N;
             else                          route_of = S;
         end
     endfunction
+
+    // ---------------------------------------------------------------
+    // Up*/down* route table (ROUTING AROUND DEAD LINKS above)
+    // ---------------------------------------------------------------
+    localparam integer NT = `NOC_NUM_TILES, MX = `NOC_MESH_X, MY = `NOC_MESH_Y, LW = `NOC_LINKS_W;
+    localparam integer DW = IW + 1;               // hop counts 0..NT-1, all ones = unreachable
+    localparam [DW-1:0] INF = {DW{1'b1}};
+    localparam [1:0] TS_IDLE = 2'd0, TS_LAB = 2'd1, TS_DIST = 2'd2;
+    localparam [2:0] NO_ROUTE = 3'd7;
+
+    // the link from tile v in direction d exists and is not in mask m
+    function alive;
+        input integer v, d;
+        input [LW-1:0] m;
+        begin
+            case (d)
+                N:       alive = (v / MX > 0)      && !m[noc_link_bit(v, N)];
+                S:       alive = (v / MX < MY - 1) && !m[noc_link_bit(v, S)];
+                E:       alive = (v % MX < MX - 1) && !m[noc_link_bit(v, E)];
+                default: alive = (v % MX > 0)      && !m[noc_link_bit(v, W)];
+            endcase
+        end
+    endfunction
+
+    function integer nbr;
+        input integer v, d;
+        begin
+            case (d)
+                N: nbr = v - MX;  S: nbr = v + MX;  E: nbr = v + 1;  default: nbr = v - 1;
+            endcase
+        end
+    endfunction
+
+    reg [IW-1:0] lr  [0:NT-1];   // root of v's part of the mesh: its lowest tile id
+    reg [DW-1:0] ll  [0:NT-1];   // hops from that root; order (ll, id) makes links up or down
+    reg [DW-1:0] dd  [0:NT-1];   // hops from v to destination td on down links only
+    reg [DW-1:0] da  [0:NT-1];   // hops from v to td: up links first, then down links
+    reg [2:0]    tbl [0:NT-1];   // this router's output for each destination
+    reg [LW-1:0] tm;             // the mask the table was built for
+    reg [1:0]    ts;
+    reg [IW-1:0] td;             // destination being built
+
+    // one relaxation step for every tile at once (from this cycle's values)
+    integer tv1, tk1, tu1;
+    reg [IW-1:0] nl_r [0:NT-1];
+    reg [DW-1:0] nl_l [0:NT-1];
+    reg [DW-1:0] ndd  [0:NT-1];
+    reg [DW-1:0] nda  [0:NT-1];
+    reg          t_chg;          // some tile changed: not final yet
+    always @(*) begin
+        t_chg = 1'b0;
+        for (tv1 = 0; tv1 < NT; tv1 = tv1 + 1) begin
+            nl_r[tv1] = lr[tv1];  nl_l[tv1] = ll[tv1];  ndd[tv1] = dd[tv1];
+            nda[tv1]  = (dd[tv1] < da[tv1]) ? dd[tv1] : da[tv1];
+            for (tk1 = 0; tk1 < 4; tk1 = tk1 + 1)
+                if (alive(tv1, tk1, tm)) begin
+                    tu1 = nbr(tv1, tk1);
+                    if ({lr[tu1], ll[tu1] + 1'b1} < {nl_r[tv1], nl_l[tv1]}) begin
+                        nl_r[tv1] = lr[tu1];  nl_l[tv1] = ll[tu1] + 1'b1;
+                    end
+                    if ({ll[tu1], tu1[IW-1:0]} > {ll[tv1], tv1[IW-1:0]}) begin          // down link
+                        if (dd[tu1] != INF && dd[tu1] + 1'b1 < ndd[tv1]) ndd[tv1] = dd[tu1] + 1'b1;
+                    end else begin                                                      // up link
+                        if (da[tu1] != INF && da[tu1] + 1'b1 < nda[tv1]) nda[tv1] = da[tu1] + 1'b1;
+                    end
+                end
+            if ((ts == TS_LAB) ? (nl_r[tv1] != lr[tv1] || nl_l[tv1] != ll[tv1])
+                               : (ndd[tv1] != dd[tv1] || nda[tv1] != da[tv1])) t_chg = 1'b1;
+        end
+    end
+
+    // this router's next hop to td once the distances are final: down while a
+    // down-only path exists (so a packet never turns from down to up), else up
+    integer tk2, tu2;
+    reg [2:0] my_hop;
+    always @(*) begin
+        my_hop = NO_ROUTE;
+        if (td == MY_TILE) my_hop = L;
+        else
+            for (tk2 = 3; tk2 >= 0; tk2 = tk2 - 1)
+                if (alive(MY_TILE, tk2, tm)) begin
+                    tu2 = nbr(MY_TILE, tk2);
+                    if (dd[MY_TILE] != INF) begin
+                        if (dd[tu2] != INF && dd[tu2] + 1'b1 == dd[MY_TILE] &&
+                            {ll[tu2], tu2[IW-1:0]} > {ll[MY_TILE], MY_TILE}) my_hop = tk2;
+                    end else if (da[MY_TILE] != INF) begin
+                        if (da[tu2] != INF && da[tu2] + 1'b1 == da[MY_TILE] &&
+                            {ll[tu2], tu2[IW-1:0]} < {ll[MY_TILE], MY_TILE}) my_hop = tk2;
+                    end
+                end
+    end
+
+    integer tk3;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            tm <= {LW{1'b0}};  ts <= TS_IDLE;  td <= {IW{1'b0}};
+            for (tk3 = 0; tk3 < NT; tk3 = tk3 + 1) begin
+                lr[tk3] <= tk3;  ll[tk3] <= {DW{1'b0}};  dd[tk3] <= INF;  da[tk3] <= INF;  tbl[tk3] <= NO_ROUTE;
+            end
+        end else if (dead_links != tm) begin
+            // new mask (BIST gossip, or a link marked dead at run time): start over
+            tm <= dead_links;  ts <= TS_LAB;
+            for (tk3 = 0; tk3 < NT; tk3 = tk3 + 1) begin lr[tk3] <= tk3;  ll[tk3] <= {DW{1'b0}}; end
+        end else if (ts == TS_LAB || ts == TS_DIST) begin
+            for (tk3 = 0; tk3 < NT; tk3 = tk3 + 1)
+                if (ts == TS_LAB) begin lr[tk3] <= nl_r[tk3];  ll[tk3] <= nl_l[tk3]; end
+                else              begin dd[tk3] <= ndd[tk3];   da[tk3] <= nda[tk3];  end
+            if (!t_chg) begin
+                // nothing changed: this stage is final
+                if (ts == TS_DIST) tbl[td] <= my_hop;
+                if (ts == TS_DIST && td == NT - 1) ts <= TS_IDLE;
+                else begin
+                    td <= (ts == TS_DIST) ? td + 1'b1 : {IW{1'b0}};
+                    ts <= TS_DIST;
+                    for (tk3 = 0; tk3 < NT; tk3 = tk3 + 1) begin
+                        dd[tk3] <= (tk3 == ((ts == TS_DIST) ? td + 1 : 0)) ? {DW{1'b0}} : INF;
+                        da[tk3] <= (tk3 == ((ts == TS_DIST) ? td + 1 : 0)) ? {DW{1'b0}} : INF;
+                    end
+                end
+            end
+        end
+    end
+
+    wire use_tbl = (dead_links != {LW{1'b0}}) && (ts == TS_IDLE) && (dead_links == tm);
+    assign route_ready = (ts == TS_IDLE) && (dead_links == tm);
+    // a table is being built for a non-empty mask: hold new packets, pause the watchdogs
+    wire t_busy = (dead_links != {LW{1'b0}}) && !route_ready;
 
     // ---------------------------------------------------------------
     // Unpack
@@ -243,7 +351,11 @@ module noc_router #(
             f_dx[ci]    = fin[ci][`NOC_F_DSTX_LSB +: XW];
             f_dy[ci]    = fin[ci][`NOC_F_DSTY_LSB +: YW];
             f_ok[ci]    = noc_chk_ok(fin[ci]);
-            f_route[ci] = route_of(f_dx[ci], f_dy[ci], ring_dead);
+            f_route[ci] = route_of(f_dx[ci], f_dy[ci]);
+            // unreachable (or off the mesh) becomes a U-turn, dropped as E_ROUTE below
+            if (use_tbl)
+                f_route[ci] = (f_dx[ci] >= MX || f_dy[ci] >= MY ||
+                               tbl[f_dy[ci]*MX + f_dx[ci]] == NO_ROUTE) ? ci : tbl[f_dy[ci]*MX + f_dx[ci]];
 
             a_drop[ci] = 1'b0; a_req[ci] = 1'b0; a_fwd[ci] = 1'b0;
             a_bad[ci]  = 1'b0; a_proto[ci] = 1'b0;
@@ -257,6 +369,8 @@ module noc_router #(
                         a_drop[ci] = 1'b1; e_orph[ci] = 1'b1;
                     end else if (ci == L && f_src[ci] != MY_TILE) begin
                         a_drop[ci] = 1'b1; e_proto[ci] = 1'b1;
+                    end else if (t_busy) begin
+                        // route table being rebuilt: the HEAD waits in the link buffer
                     end else if (f_pois[ci] || !out_ok[f_route[ci]] || f_route[ci] == ci) begin
                         // no U-turns: X-Y never sends a flit back where it came from
                         a_drop[ci] = 1'b1; e_route[ci] = 1'b1;
@@ -476,7 +590,9 @@ module noc_router #(
                     rr_ptr[si] <= (o_win[si] == 3'd4) ? 3'd0 : o_win[si] + 3'd1;
 
                 // watchdog: count ticks while the output has work but makes no progress
-                if (!(o_lock[si] || o_req[si]) || (o_valid[si] && out_ready[si]) || o_wdf[si])
+                // (paused while route tables are rebuilt: every router rebuilds on the same
+                // cycles from the same mask, so held packets are not a stuck link)
+                if (t_busy || !(o_lock[si] || o_req[si]) || (o_valid[si] && out_ready[si]) || o_wdf[si])
                     wd_cnt[si] <= {WD_CNT_W{1'b0}};
                 else if (tick && wd_cnt[si] != WD_MAX)
                     wd_cnt[si] <= wd_cnt[si] + 1'b1;

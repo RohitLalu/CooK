@@ -27,3 +27,5 @@ single_bus/sw/*.bin
 # benchmarks: fetched suites and build outputs
 benchmarks/third_party/
 benchmarks/build/
+
+*.tex
