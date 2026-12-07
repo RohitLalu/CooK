@@ -1,1 +1,83 @@
 Time resolution is 1 ps
+[1] start-up BIST, collected at the gateway
+  ok   every tile available
+  ok   BIST CSR: done, bitmap 1111
+  ok   per-tile status stored at the gateway (with complement)
+  ok   per-tile status stored at the gateway (with complement)
+  ok   per-tile status stored at the gateway (with complement)
+  ok   per-tile status stored at the gateway (with complement)
+  ok   tile ID reads 3
+  ok   tile kind reads 1 (gateway)
+[2] no lock, no DMA
+  ok   MM2S_DST without the lock: reason 1
+  ok   DMA LENGTH without the lock: reason 1
+  ok   DMA never started
+[3] DMA lock
+  ok   tile 0 claims: granted
+  ok   repeat claim: still granted (retry-safe)
+  ok   tile 1 claims: busy, owner 0
+  ok   non-owner write refused
+  ok   handoff: queued tile 1 now owns it
+  ok   tile 0 queued behind tile 1
+  ok   round robin: back to tile 0
+[4] MM2S DDR -> tile 0 RAM, S2MM tile 0 RAM -> DDR
+  ok   8 words landed in tile 0 RAM
+  ok   MM2S_CNT = 8
+  ok   S2MM_CNT 5 vs length 6 words: reason 5
+  ok   release while a transfer is set up: reason 7
+  ok   6 words landed in DDR model
+[4b] copy check in hardware
+  ok   both copies above passed the check
+  ok   software repeat: load sums equal
+  ok   and follow the documented rule
+  ok   damaged load: rejected, never done
+  ok   error bit 8 set
+  ok   damaged store: rejected, never done
+  ok   address read back wrong: reason 10
+  ok   rewritten address: copy goes through
+[4c] landing window, length read-back, word-count guard
+  ok   wrong tile address: copy rejected
+  ok   nothing written outside the landing window
+  ok   tile 0 flags the refused writes
+  ok   (the DMA really got 288 bytes)
+  ok   wrong LENGTH: copy rejected
+  ok   no word sent beyond the requested length
+  ok   the DMA drained its long stream
+  ok   counters disagree: copy rejected
+  ok   the stream still ended at 6 words
+[5] misprogrammed requests are refused
+  ok   MM2S into another tile: reason 3
+  ok   MM2S running past the 4KB window: reason 3
+  ok   DDR source in another core's zone: reason 2
+  ok   range straddling two regions: reason 2
+  ok   unaligned DDR address: reason 4
+  ok   shared window B0 accepted for tile 0
+  ok   MM2S go with no armed destination: reason 9
+  ok   register outside the allow-list: reason 6
+  ok   refusals do not raise NI error flags
+  ok   gw_flags: request-rejected flag
+[6] lock lease
+  ok   tile 1 takes the lock
+  ok   lease expired, tile 1 recorded
+  ok   lock free again: tile 0 granted
+[7] DMA register reads and illegal offsets
+  ok   S2MM_DMASR idle (reads need no lock)
+  ok   SLVERR read -> POISON
+  ok   err_illegal set by SLVERR
+  ok   offset 0x400 read -> POISON
+  ok   model reports no DMA error bits
+[8] a tile marks itself unavailable
+  ok   only the writer's avail bit is cleared
+  ok   tile 1 can still claim the lock
+  ok   its DMA request is refused: reason 8
+  ok   DMA never started
+[9] link declared dead at run time
+  ok   non-owner write refused
+  ok   owner adds link 0-2
+  ok   router 0 stops using it
+  ok   tile 0 still reaches the gateway (detour)
+  ok   tile 0 still reads tile 2, round the ring
+  ok   nothing dropped
+
+PASS: tb_gw_ni FAULT=0 (68 checks)
+$finish called at time : 35896 ns : File "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_gw_ni.v" Line 568
