@@ -3,8 +3,8 @@
 # SW Build 6299465 on Fri Nov 14 19:35:11 GMT 2025
 # IP Build 6300035 on Fri Nov 14 10:48:45 MST 2025
 # SharedData Build 6298862 on Thu Nov 13 04:50:51 MST 2025
-# Start of session at: Fri Dec  4 19:00:26 2026
-# Process ID         : 14644
+# Start of session at: Mon Dec  7 17:37:12 2026
+# Process ID         : 20720
 # Current directory  : C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.sim/sim_router/behav/xsim
 # Command line       : xsim.exe -log simulate.log -mode tcl -source {xsim.dir/tb_noc_router_behav/xsim_script.tcl}
 # Log file           : C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/cook_vivado/cook_vivado.sim/sim_router/behav/xsim/simulate.log
@@ -19,7 +19,7 @@
 # Host memory        : 16858 MB
 # Swap memory        : 17179 MB
 # Total Virtual      : 34038 MB
-# Available Virtual  : 16952 MB
+# Available Virtual  : 20031 MB
 #-----------------------------------------------------------
 source xsim.dir/tb_noc_router_behav/xsim_script.tcl
 # xsim {tb_noc_router_behav} -autoloadwcfg -runall
@@ -41,4 +41,4 @@ run -all
 ALL TESTS PASSED (161 checks)
 $finish called at time : 7830 ns : File "C:/Users/pikum/OneDrive/Desktop/MajorProject/CooK/CooK/tb/tb_noc_router.v" Line 398
 exit
-INFO: [Common 17-206] Exiting xsim at Fri Dec  4 19:00:28 2026...
+INFO: [Common 17-206] Exiting xsim at Mon Dec  7 17:37:14 2026...
