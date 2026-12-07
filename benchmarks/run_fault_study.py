@@ -8,11 +8,15 @@ which is not changed).
     python3 benchmarks/run_fault_study.py single MESH [N]  # N random faults per block (default 1000)
     python3 benchmarks/run_fault_study.py detour MESH [N]  # the router and self-test faults that did nothing
                                                            # alone, again with each link dead
+    python3 benchmarks/run_fault_study.py pairs MESH       # every pair of links silent from power-up (all RTL)
+    python3 benchmarks/run_fault_study.py flips MESH       # every link flipping a bit of each flit from power-up,
+                                                           # and one flit corrupted on each link 5 times (all RTL)
 
 See tb/tb_fault.v for one run and tb/fault_vpi.c for how a fault is applied.
 Raw results: build/fs/*.jsonl (an interrupted run resumes). The sample is drawn
 with a fixed seed, so the runs repeat exactly.
 """
+import itertools
 import json
 import math
 import os
@@ -109,9 +113,7 @@ def build_one(n, block, inst):
             w = re.sub(r"generate if .*?end else begin : r", "generate if (1) begin : r", w, flags=re.S)
         text += w
     (d / "wrap.v").write_text(text)
-    sh(["iverilog", "-g2012", *D.split(), *[f"-DGATE_{k}={v}" for k, v in macros.items()], "-Irtl/include", "-s", "tb_fault",
-        "-o", str(d / "sim.out"), "tb/tb_fault.v", "tb/axi_dma_model.v", "rtl/integrated/mesh/noc_mesh.v",
-        f"{R}/end_buff.v", str(d / "wrap.v"), str(d / "gates.v")], cwd=REPO)
+    compile_sim(d, n, macros, "sim.out")
     sh(["vvp", "-n", "-M", str(FS), "-m", "fault_vpi", str(d / "sim.out"), f"+list={d}/nets.txt"])
     # fault sites: the outputs of every gate, register and memory of the netlist
     m = json.loads((d / "gates.json").read_text())["modules"][f"{mod}_g"]
@@ -130,6 +132,22 @@ def build_one(n, block, inst):
             ids.append(i)
     inst_count = len(ids) / max(1, len(outs))
     (d / "sites.json").write_text(json.dumps({"ids": ids, "gates": len(outs), "found": inst_count}))
+    for f in [d / "gates.json", *d.glob("ports*.json")]:   # large, and only needed above
+        f.unlink()
+    return d
+
+
+def compile_sim(d, n, macros, out):
+    sh(["iverilog", "-g2012", f"-DNOC_MESH_X={n}", f"-DNOC_MESH_Y={n}", *[f"-DGATE_{k}={v}" for k, v in macros.items()],
+        "-Irtl/include", "-s", "tb_fault", "-o", str(d / out), "tb/tb_fault.v", "tb/axi_dma_model.v",
+        "rtl/integrated/mesh/noc_mesh.v", f"{R}/end_buff.v", str(d / "wrap.v"), str(d / "gates.v")], cwd=REPO)
+
+
+def rtl_sim(n):
+    """The gateway build compiled with every block as RTL, for the link checks."""
+    d = build_one(n, "gw", 0)
+    if not (d / "rtl.out").exists():
+        compile_sim(d, n, {"RT": -1, "BI": -1, "LB": 0, "NI": -1, "GW": 0}, "rtl.out")
     return d
 
 
@@ -149,19 +167,23 @@ def build(n):
 
 
 FIELDS = re.compile(r"FS ready=(\S+) bist=(\S+) rts=(\S+) dead=(\S+) avail=(\S+) told=(\S+) right=(\S+) cmp=(\S+) "
-                    r"stray=(\d+) ni=(\S+) rt=(\S+) cyc=(\d+) lim=(\S+)")
+                    r"stray=(\d+) ni=(\S+) rt=(\S+) cyc=(\d+) lim=(\S+) hit=(\S+)\s+FL ([\d ]+)")
 
 
-def sim(d, net=None, stuck=0, fault="0"):
-    cmd = ["vvp", "-n", "-M", str(FS), "-m", "fault_vpi", str(d / "sim.out"), f"+fault={fault}"]
+def sim(d, net=None, stuck=0, fault="0", args=(), exe="sim.out"):
+    cmd = ["vvp", "-n", "-M", str(FS), "-m", "fault_vpi", str(d / exe), f"+fault={fault}", *args]
     if net is not None:
         cmd += [f"+net={net}", f"+stuck={stuck}"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
     except subprocess.TimeoutExpired:
         return None
     m = FIELDS.search(r.stdout)
-    return dict(zip("ready bist rts dead avail told right cmp stray ni rt cyc lim".split(), m.groups())) if m else None
+    if not m:
+        return None
+    r = dict(zip("ready bist rts dead avail told right cmp stray ni rt cyc lim hit fl".split(), m.groups()))
+    r["fl"] = [int(x) for x in r["fl"].split()]
+    return r
 
 
 def classify(r, gold):
@@ -238,6 +260,105 @@ def detour(n=2, count=10**9):
     run_all(jobs, FS / f"detour{n}.jsonl", gold)
 
 
+def links(n):
+    """Every directed link: (fault bit tile*4 + d, dead-mask bit of the link it belongs to)."""
+    out = []
+    for t in range(n*n):
+        x, y = t % n, t // n
+        for d, ok, bit in ((0, y > 0, 2*(t-n)+1), (1, y < n-1, 2*t+1), (2, x < n-1, 2*t), (3, x > 0, 2*(t-1))):
+            if ok:
+                out.append((t*4 + d, bit))
+    return out
+
+
+def judge_links(n, r, dead):
+    """Links in `dead` (mask bits) are gone from power-up. Tiles still joined to the
+    gateway must stay available with every copy right; cut-off tiles must be
+    unavailable and never told done. Returns (tiles cut off, list of problems)."""
+    if r is None:
+        return 0, ["no result"]
+    nt, w = n*n, 2*n*n
+    alive = {(a, b) for a in range(nt) for b in range(nt) if b == a + 1 and a % n < n-1 and 2*a not in dead
+             or b == a + n and 2*a + 1 not in dead}
+    conn, todo = {nt - 1}, [nt - 1]
+    while todo:
+        t = todo.pop()
+        for a, b in alive:
+            for u, v in ((a, b), (b, a)):
+                if u == t and v not in conn:
+                    conn.add(v); todo.append(v)
+    xdead, dv = sum(1 << b for b in dead), int(r["dead"], 16)
+    told, right = r["told"][::-1], r["right"][::-1]        # index 3*tile + copy
+    bad = [] if r["ready"] == "1" else ["not ready"]
+    bad += [f"router {t} mask" for t in sorted(conn) if (dv >> (w*t)) & ((1 << w) - 1) != xdead][:1]
+    if int(r["avail"], 16) != sum(1 << t for t in conn):
+        bad.append(f"avail={r['avail']}")
+    for k in range(3*(nt - 1)):
+        t = k // 3
+        if told[k] == "1" and right[k] != "1":
+            bad.append(f"WRONG DATA TOLD DONE tile {t} copy {k % 3}")
+        elif (told[k] == "1") != (t in conn):
+            bad.append(f"tile {t} copy {k % 3} told={told[k]}")
+    if r["stray"] != "0":
+        bad.append(f"stray={r['stray']}")
+    if r["lim"] != "0":
+        bad.append("time limit")
+    return nt - len(conn), bad
+
+
+def link_runs(name, jobs, judge):
+    """jobs: (fault hex, extra plusargs, what to record); writes FS/<name>.jsonl, prints a summary."""
+    n = jobs[0][2]["n"]
+    d = rtl_sim(n)
+    def one(j):
+        r = sim(d, fault=j[0], args=j[1], exe="rtl.out")
+        return {**j[2], **judge(r, j[2]), "raw": r}
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        rows = list(pool.map(one, jobs))
+    (FS / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return rows
+
+
+def pairs(n):
+    """Every pair of directed links silent from power-up."""
+    vpi()
+    jobs = [(f"{(1 << a) | (1 << b):x}", (), dict(n=n, links=[a, b], dead=sorted({x, y})))
+            for (a, x), (b, y) in itertools.combinations(links(n), 2)]
+    def judge(r, j):
+        cut, bad = judge_links(n, r, set(j["dead"]))
+        return {"cut": cut, "bad": bad}
+    rows = link_runs(f"pairs{n}", jobs, judge)
+    bad = [r for r in rows if r["bad"]]
+    print(f"{n}x{n}: {len(rows)} link pairs, {sum(r['cut'] > 0 for r in rows)} cut tiles off: "
+          f"{len(rows) - len(bad)} as expected, {len(bad)} not")
+    for r in bad[:20]:
+        print("  ", r["links"], "; ".join(r["bad"]))
+
+
+def flips(n, times=5):
+    """Every directed link flipping a bit of each flit from power-up; then one flit
+    corrupted on each link, `times` times, at flits drawn from those it carries."""
+    vpi()
+    gold = sim(rtl_sim(n), exe="rtl.out")
+    jobs = [(f"{1 << a:x}", ("+flip",), dict(n=n, kind="always", link=a, dead=[x])) for a, x in links(n)]
+    for a, x in links(n):
+        c = gold["fl"][a]
+        for k in random.Random(f"{SEED}-{n}-hit-{a}").sample(range(1, c + 1), min(times, c)):
+            jobs.append(("0", (f"+hit={1 << a:x}", f"+hitn={k}"), dict(n=n, kind="once", link=a, flit=k, of=c)))
+    def judge(r, j):
+        if j["kind"] == "always":
+            cut, bad = judge_links(n, r, set(j["dead"]))
+            return {"what": "as expected" if not bad else "; ".join(bad)}
+        return {"what": classify(r, gold)[1] if r is None or r["hit"] == "1" else "flit never sent"}
+    rows = link_runs(f"flips{n}", jobs, judge)
+    for kind in ("always", "once"):
+        R = [r for r in rows if r["kind"] == kind]
+        counts = {}
+        for r in R:
+            counts[r["what"]] = counts.get(r["what"], 0) + 1
+        print(f"{n}x{n} {kind}: {len(R)} runs: " + ", ".join(f"{v} {k}" for k, v in sorted(counts.items())))
+
+
 def wilson(k, n):
     if n == 0:
         return (0.0, 0.0)
@@ -247,4 +368,4 @@ def wilson(k, n):
 
 
 if __name__ == "__main__":
-    {"build": build, "single": single, "detour": detour}[sys.argv[1]](*map(int, sys.argv[2:]))
+    {"build": build, "single": single, "detour": detour, "pairs": pairs, "flips": flips}[sys.argv[1]](*map(int, sys.argv[2:]))

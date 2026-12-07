@@ -7,6 +7,9 @@
 // both the original module names; GATE_NI = the tile whose interface is gates).
 // fault_vpi.c holds one net (or two) at 0 or 1 for the whole run.
 //   +fault=<hex>   links silent from power-up (bit tile*4 + direction)
+//   +flip          the +fault links flip a bit of every flit instead
+//   +hit=<hex> +hitn=<n>   one link (one bit, same layout): flip a bit of the
+//                  n-th flit it carries after start-up, then heal
 // Each tile in turn claims the DMA lock and makes three copies of WORDS words:
 //   load  DDR -> own RAM        store  own RAM -> DDR
 //   back  the stored words -> own RAM, then the core compares them
@@ -20,6 +23,8 @@
 //   FS ready=<0|1> bist=<hex> rts=<hex> dead=<hex> avail=<hex> told=<bits> right=<bits>
 //      cmp=<one bit per tile: core's own comparison passed> stray=<words changed elsewhere>
 //      ni=<hex NI and gateway flags> rt=<hex router flags> cyc=<n> lim=<0|1>
+//      hit=<0|1: the +hitn flit was corrupted>
+//   FL <flits each link carried after start-up, link tile*4 + d, from 0>
 // told and right: bit 3*tile + {0 load, 1 store, 2 back}.
 
 `timescale 1ns/1ps
@@ -45,7 +50,8 @@ module tb_fault;
     reg clk = 0, rst_n = 0;
     always #5 clk = ~clk;
 
-    reg  [4*NT-1:0]  fault = 0;
+    reg  [4*NT-1:0]  fault = 0, hit = 0;
+    reg              flip = 0;
     wire [NT-1:0]    ni2r_valid, ni2r_ready, r2ni_valid, r2ni_ready, r2ni_room;
     wire [NT*FW-1:0] ni2r_flit, r2ni_flit;
     wire [NT*5*`NOC_E_W-1:0] rt_in_err;
@@ -63,7 +69,7 @@ module tb_fault;
         .port_disable({NT*5{1'b0}}), .err_clear(1'b0),
         .rt_in_err(rt_in_err), .rt_out_dead(rt_out_dead),
         .rt_out_wd(rt_out_wd), .rt_drop_cnt(rt_drop_cnt),
-        .fault_rt_mask(fault), .fault_rt_flip(1'b0), .fault_router({NT{1'b0}}),
+        .fault_rt_mask(fault), .fault_rt_flip(flip), .fault_router({NT{1'b0}}),
         .bist_status(bist_status), .rt_status(rt_status), .sw_dead(sw_dead), .bist_done(mesh_done)
     );
 
@@ -142,6 +148,26 @@ module tb_fault;
         .s2mm_tdata(s2_tdata), .s2mm_tkeep(s2_tkeep), .s2mm_tlast(s2_tlast),
         .s2mm_tvalid(s2_tvalid), .s2mm_tready(s2_tready)
     );
+
+    // ---- flits per link after start-up; one corrupted flit (+hit, +hitn) ----
+    integer fl [0:4*NT-1];
+    integer k, q, hk = 0, hitn = 0;
+    reg     hit_on = 0, did_hit = 0;
+    initial for (q = 0; q < 4*NT; q = q + 1) fl[q] = 0;
+    always @(posedge clk)
+        if (sys_ready === 1'b1)
+            for (q = 0; q < 4*NT; q = q + 1)
+                if (u_mesh.r_out_valid[(q/4)*5 + q%4] && u_mesh.r_out_ready[(q/4)*5 + q%4]) fl[q] = fl[q] + 1;
+    // the link_buffer writes the flit at the next edge with the flip applied;
+    // mask set after and cleared before flip, so the link is never silent
+    always @(posedge clk) begin
+        #1;
+        if (hit_on) begin fault = 0;  flip = 0;  hit_on = 0; end
+        if (hitn > 0 && !did_hit && sys_ready === 1'b1 && fl[hk] == hitn - 1 &&
+            u_mesh.r_out_valid[(hk/4)*5 + hk%4] && u_mesh.r_out_ready[(hk/4)*5 + hk%4]) begin
+            flip = 1;  fault = hit;  hit_on = 1;  did_hit = 1;
+        end
+    end
 
     // ---- one core access; a core that hangs stays failed ----
     integer cyc = 0;
@@ -235,6 +261,9 @@ module tb_fault;
 
     initial begin
         if ($value$plusargs("fault=%h", fault)) ;
+        if ($test$plusargs("flip")) flip = 1;
+        if ($value$plusargs("hit=%h", hit) && $value$plusargs("hitn=%d", hitn))
+            for (k = 0; k < 4*NT; k = k + 1) if (hit[k]) hk = k;
         hung = 1'b0;  lim = 1'b0;
         #1;
         for (i = 0; i < NC*1024; i = i + 1) begin all_ram[i] = mix(i);  x_ram[i] = mix(i); end
@@ -305,10 +334,13 @@ module tb_fault;
                     all_ram[who*1024 + i] !== x_ram[who*1024 + i]) stray = stray + 1;
         for (i = 0; i < 1024; i = i + 1)
             if (!(i >= 512 && (i % 16) < WORDS && i < 512 + NC*16) && u_dma.mem[i] !== x_ddr[i]) stray = stray + 1;
-        $display("FS ready=%b bist=%h rts=%h dead=%h avail=%h told=%b right=%b cmp=%b stray=%0d ni=%h rt=%h cyc=%0d lim=%b",
+        $display("FS ready=%b bist=%h rts=%h dead=%h avail=%h told=%b right=%b cmp=%b stray=%0d ni=%h rt=%h cyc=%0d lim=%b hit=%b",
                  sys_ready, bist_status, rt_status, u_mesh.dead_links, avail, told, right, cmp, stray,
                  {gw_flags, gw_err, ni_err},
-                 {|rt_in_err, |rt_out_dead, |rt_out_wd, |rt_drop_cnt}, cyc, lim);
+                 {|rt_in_err, |rt_out_dead, |rt_out_wd, |rt_drop_cnt}, cyc, lim, did_hit);
+        $write("FL");
+        for (k = 0; k < 4*NT; k = k + 1) $write(" %0d", fl[k]);
+        $write("\n");
         $finish;
     end
 endmodule
